@@ -5,9 +5,9 @@
   let currentLevel = parseInt(localStorage.getItem('ap_current') || '1', 10);
   let soundOn = localStorage.getItem('ap_sound') !== '0';
   let vibOn = localStorage.getItem('ap_vib') !== '0';
-  let gridW = 7, gridH = 7, validMask = [], arrows = [], lives = 3;
+  let gridW = 6, gridH = 7, validMask = [], arrows = [], lives = 3;
   let boosters = { hint: 1, eraser: 1, scale: 1 };
-  let hintArrowId = null, eraserActive = false, scaleActive = false, levelsClearedSession = 0;
+  let hintArrowId = null, eraserActive = false, scaleActive = false, levelsClearedSession = 0, levelWon = false;
   let cam = { scale: 1, x: 0, y: 0 }, pointers = new Map(), lastPinchDist = null, dragMoved = false, downPos = { x: 0, y: 0 };
   const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d'), wrap = document.getElementById('boardWrap');
 
@@ -18,7 +18,7 @@
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const osc = audioCtx.createOscillator(), gain = audioCtx.createGain(), now = audioCtx.currentTime;
       osc.connect(gain); gain.connect(audioCtx.destination);
-      if (type === 'whoosh') { osc.type = 'sine'; osc.frequency.setValueAtTime(320, now); osc.frequency.exponentialRampToValueAtTime(780, now + 0.14); gain.gain.setValueAtTime(0.15, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15); osc.start(now); osc.stop(now + 0.15); }
+      if (type === 'whoosh') { osc.type = 'sine'; osc.frequency.setValueAtTime(340, now); osc.frequency.exponentialRampToValueAtTime(820, now + 0.14); gain.gain.setValueAtTime(0.15, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15); osc.start(now); osc.stop(now + 0.15); }
       else if (type === 'error') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(160, now); osc.frequency.linearRampToValueAtTime(110, now + 0.18); gain.gain.setValueAtTime(0.16, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19); osc.start(now); osc.stop(now + 0.19); }
       else if (type === 'win') { osc.type = 'triangle'; osc.frequency.setValueAtTime(523, now); osc.frequency.setValueAtTime(659, now + 0.1); osc.frequency.setValueAtTime(784, now + 0.2); gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4); osc.start(now); osc.stop(now + 0.4); }
     } catch (e) {}
@@ -30,11 +30,11 @@
   }
 
   function getLevelConfig(lvl) {
-    if (lvl <= 10) return { w: 5 + Math.floor(lvl / 3), h: 6 + Math.floor(lvl / 3), maxLen: 4, shape: 'RECT', diff: 'Normal', multiColor: false };
-    if (lvl <= 40) return { w: 8, h: 9, maxLen: 6, shape: lvl % 5 === 0 ? 'DIAMOND' : 'RECT', diff: 'Normal', multiColor: lvl % 10 === 0 };
-    if (lvl <= 150) return { w: 10, h: 11, maxLen: 8, shape: ['RECT', 'HEART', 'FRAME', 'CROSS'][lvl % 4], diff: 'Hard', multiColor: lvl % 7 === 0 };
-    if (lvl <= 600) return { w: 11, h: 12, maxLen: 10, shape: ['RECT', 'HEART', 'DIAMOND', 'FRAME', 'CROSS'][lvl % 5], diff: 'Hard', multiColor: lvl % 6 === 0 };
-    return { w: 12, h: 14, maxLen: 12, shape: ['RECT', 'HEART', 'DIAMOND', 'FRAME', 'CROSS'][lvl % 5], diff: 'Master', multiColor: lvl % 5 === 0 };
+    if (lvl <= 10) return { w: 6, h: 7, maxLen: 5, shape: 'RECT', diff: 'Normal', multiColor: false };
+    if (lvl <= 40) return { w: 8, h: 9, maxLen: 7, shape: lvl % 5 === 0 ? 'DIAMOND' : 'RECT', diff: 'Normal', multiColor: lvl % 10 === 0 };
+    if (lvl <= 150) return { w: 10, h: 11, maxLen: 9, shape: ['RECT', 'HEART', 'FRAME', 'CROSS'][lvl % 4], diff: 'Hard', multiColor: lvl % 7 === 0 };
+    if (lvl <= 600) return { w: 11, h: 12, maxLen: 11, shape: ['RECT', 'HEART', 'DIAMOND', 'FRAME', 'CROSS'][lvl % 5], diff: 'Hard', multiColor: lvl % 6 === 0 };
+    return { w: 12, h: 14, maxLen: 13, shape: ['RECT', 'HEART', 'DIAMOND', 'FRAME', 'CROSS'][lvl % 5], diff: 'Master', multiColor: lvl % 5 === 0 };
   }
 
   function buildShapeMask(w, h, shape) {
@@ -54,7 +54,7 @@
     const palette = ['#0a194e', '#e11d48', '#d97706', '#059669', '#2563eb'], candidates = [];
     for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) if (validMask[y][x]) candidates.push({ x, y });
     let attempts = 0, idCounter = 1;
-    while (attempts < 450) {
+    while (attempts < 1200) {
       attempts++;
       const start = candidates[Math.floor(rng() * candidates.length)];
       if (occupied[start.y][start.x] !== null) continue;
@@ -81,7 +81,7 @@
       }
       const id = idCounter++;
       for (const c of cells) occupied[c.y][c.x] = id;
-      generated.push({ id, cells, dir: chosenDir, color: cfg.multiColor ? palette[id % palette.length] : '#0a194e', flying: false, flyDist: 0, shake: 0 });
+      generated.push({ id, cells, dir: chosenDir, color: cfg.multiColor ? palette[id % palette.length] : '#0a194e', flying: false, snakeProg: 0, shake: 0 });
     }
     arrows = generated; document.getElementById('diffBadge').textContent = cfg.diff;
   }
@@ -96,7 +96,7 @@
 
   function loadLevel(lvl) {
     currentLevel = Math.max(1, Math.min(MAX_LEVELS, lvl)); localStorage.setItem('ap_current', currentLevel);
-    lives = 3; boosters = { hint: 1, eraser: 1, scale: 1 }; hintArrowId = null; eraserActive = false; scaleActive = false; cam = { scale: 1, x: 0, y: 0 };
+    lives = 3; boosters = { hint: 1, eraser: 1, scale: 1 }; hintArrowId = null; eraserActive = false; scaleActive = false; levelWon = false; cam = { scale: 1, x: 0, y: 0 };
     generateLevel(currentLevel); updateHUD();
   }
 
@@ -120,6 +120,40 @@
   function screenToGrid(sx, sy) {
     const m = getMetrics(), cx = m.width / 2, cy = m.height / 2;
     return { gx: Math.floor(((sx - cx - cam.x) / cam.scale + cx - m.startX) / m.cell), gy: Math.floor(((sy - cy - cam.y) / cam.scale + cy - m.startY) / m.cell) };
+  }
+
+  // Snake-path points from tail to head so L-shapes & U-turns bend around corners!
+  function getSnakePoints(a, m) {
+    const pts = [];
+    for (let k = a.cells.length - 1; k >= 0; k--) {
+      pts.push({ x: m.startX + (a.cells[k].x + 0.5) * m.cell, y: m.startY + (a.cells[k].y + 0.5) * m.cell });
+    }
+    const headPt = pts[pts.length - 1];
+    const exitDist = Math.max(m.width, m.height) * 1.4;
+    pts.push({ x: headPt.x + a.dir.dx * exitDist, y: headPt.y + a.dir.dy * exitDist });
+
+    const bodyLen = (a.cells.length - 1) * m.cell;
+    const startDist = a.snakeProg * m.cell;
+    const endDist = startDist + bodyLen;
+    if (startDist >= bodyLen + exitDist) return null;
+
+    const out = [];
+    let acc = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p1 = pts[i], p2 = pts[i + 1], segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (segLen < 0.001) continue;
+      const segStart = acc, segEnd = acc + segLen;
+      if (segEnd >= startDist && segStart <= endDist) {
+        const t1 = Math.max(0, (startDist - segStart) / segLen);
+        const t2 = Math.min(1, (endDist - segStart) / segLen);
+        const sx = p1.x + (p2.x - p1.x) * t1, sy = p1.y + (p2.y - p1.y) * t1;
+        const ex = p1.x + (p2.x - p1.x) * t2, ey = p1.y + (p2.y - p1.y) * t2;
+        if (out.length === 0) out.push({ x: sx, y: sy });
+        out.push({ x: ex, y: ey });
+      }
+      acc = segEnd;
+    }
+    return out.length >= 2 ? out : null;
   }
 
   function render() {
@@ -146,32 +180,37 @@
       ctx.restore();
     }
 
-    for (let i = arrows.length - 1; i >= 0; i--) {
-      const a = arrows[i];
-      if (a.flying) { a.flyDist += m.cell * 0.65; if (a.flyDist > Math.max(m.width, m.height) * 1.4) { arrows.splice(i, 1); continue; } }
+    const alive = [];
+    for (const a of arrows) {
+      if (a.flying) a.snakeProg += 0.65;
+      const pts = getSnakePoints(a, m);
+      if (!pts) continue;
+      alive.push(a);
+
       if (a.shake > 0) a.shake *= 0.82;
       const shakeX = a.shake > 0.2 ? Math.sin(a.shake * 25) * 5 : 0, isHint = a.id === hintArrowId;
       const col = isHint ? '#10b981' : (a.shake > 0.5 ? '#ff3b30' : a.color);
-      ctx.save(); ctx.translate(a.dir.dx * a.flyDist + shakeX, a.dir.dy * a.flyDist);
+      ctx.save(); ctx.translate(shakeX, 0);
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(2.6, m.cell * 0.13); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       if (isHint) { ctx.shadowColor = 'rgba(16,185,129,0.6)'; ctx.shadowBlur = 10; }
+
       ctx.beginPath();
-      for (let k = a.cells.length - 1; k >= 0; k--) {
-        const c = a.cells[k], px = m.startX + (c.x + 0.5) * m.cell, py = m.startY + (c.y + 0.5) * m.cell;
-        if (k === a.cells.length - 1) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
       ctx.stroke();
-      const h = a.cells[0], hx = m.startX + (h.x + 0.5) * m.cell + a.dir.dx * (m.cell * 0.16), hy = m.startY + (h.y + 0.5) * m.cell + a.dir.dy * (m.cell * 0.16), hs = Math.max(5.5, m.cell * 0.24);
-      ctx.beginPath();
-      if (a.dir.name === 'RIGHT') { ctx.moveTo(hx + hs * 0.6, hy); ctx.lineTo(hx - hs * 0.6, hy - hs * 0.55); ctx.lineTo(hx - hs * 0.6, hy + hs * 0.55); }
-      else if (a.dir.name === 'LEFT') { ctx.moveTo(hx - hs * 0.6, hy); ctx.lineTo(hx + hs * 0.6, hy - hs * 0.55); ctx.lineTo(hx + hs * 0.6, hy + hs * 0.55); }
-      else if (a.dir.name === 'UP') { ctx.moveTo(hx, hy - hs * 0.6); ctx.lineTo(hx - hs * 0.55, hy + hs * 0.6); ctx.lineTo(hx + hs * 0.55, hy + hs * 0.6); }
-      else { ctx.moveTo(hx, hy + hs * 0.6); ctx.lineTo(hx - hs * 0.55, hy - hs * 0.6); ctx.lineTo(hx + hs * 0.55, hy - hs * 0.6); }
-      ctx.closePath(); ctx.fill(); ctx.restore();
+
+      const tip = pts[pts.length - 1], prev = pts[pts.length - 2];
+      const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x), hs = Math.max(6, m.cell * 0.25);
+      const hx = tip.x + Math.cos(ang) * (m.cell * 0.14), hy = tip.y + Math.sin(ang) * (m.cell * 0.14);
+      ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
+      ctx.beginPath(); ctx.moveTo(hs * 0.6, 0); ctx.lineTo(-hs * 0.6, -hs * 0.55); ctx.lineTo(-hs * 0.6, hs * 0.55); ctx.closePath(); ctx.fill();
+      ctx.restore(); ctx.restore();
     }
+    arrows = alive;
     ctx.restore(); requestAnimationFrame(render);
   }
   function handleTap(cx, cy) {
+    if (levelWon) return;
     const r = wrap.getBoundingClientRect(), { gx, gy } = screenToGrid(cx - r.left, cy - r.top);
     if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) return;
     const tapped = arrows.find(a => !a.flying && a.cells.some(c => c.x === gx && c.y === gy));
@@ -180,12 +219,13 @@
       eraserActive = false; tapped.flying = true; if (hintArrowId === tapped.id) hintArrowId = null;
       playTone('whoosh'); vibrate(20); updateHUD();
       if (arrows.filter(a => !a.flying).length === 0) {
+        levelWon = true;
         setTimeout(() => {
           playTone('win');
           if (currentLevel >= unlockedLevel && unlockedLevel < MAX_LEVELS) { unlockedLevel = currentLevel + 1; localStorage.setItem('ap_unlocked', unlockedLevel); }
           document.getElementById('winTitle').textContent = `Level ${currentLevel} Completed!`;
           document.getElementById('winModal').classList.remove('hidden');
-        }, 350);
+        }, 420);
       }
     } else {
       tapped.shake = 1.0; lives = Math.max(0, lives - 1); playTone('error'); vibrate([40, 40, 40]); updateHUD();
@@ -214,6 +254,7 @@
     pointers.delete(e.pointerId); if (pointers.size < 2) lastPinchDist = null;
     if (pointers.size === 0 && !dragMoved) handleTap(e.clientX, e.clientY);
   });
+  wrap.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastPinchDist = null; });
 
   const runHint = () => { const f = arrows.find(a => !a.flying && isArrowFree(a)); if (f) { hintArrowId = f.id; playTone('whoosh'); updateHUD(); } };
   document.getElementById('btnHint').addEventListener('click', () => boosters.hint > 0 ? (boosters.hint--, runHint()) : window.AdManager.showRewarded(runHint));
