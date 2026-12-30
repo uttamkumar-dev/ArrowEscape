@@ -1,81 +1,111 @@
 <!DOCTYPE html>
-<html lang="en" translate="no">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Arrow Escape</title>
-  <link rel="stylesheet" href="css/style.css?v=60" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Arrow Puzzle: Tap Escape</title>
+  <style>
+    :root { --bg:#fff; --surface:#f2f2f7; --navy:#0a194e; --blue:#007aff; --red:#ff3b30; --green:#34c759; --text:#111827; --muted:#6b7280; }
+    * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; user-select:none; }
+    html, body { width:100%; height:100%; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+    #app { display:flex; flex-direction:column; width:100%; height:100%; padding-bottom:58px; }
+    .top-bar { display:flex; align-items:center; justify-content:space-between; padding:12px 16px 6px; }
+    .icon-btn { background:none; border:none; color:var(--blue); font-size:24px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:50%; }
+    .icon-btn:active { background:var(--surface); }
+    .level-title { font-size:20px; font-weight:700; }
+    .sub-bar { display:flex; align-items:center; justify-content:space-between; padding:4px 16px 10px; }
+    .pill { background:var(--surface); padding:6px 14px; border-radius:14px; font-size:14px; font-weight:600; color:#374151; display:flex; align-items:center; gap:6px; min-width:78px; justify-content:center; }
+    .hearts { display:flex; align-items:center; gap:6px; font-size:22px; }
+    .heart { color:var(--red); transition:transform .25s, opacity .25s; }
+    .heart.lost { color:#d1d5db; transform:scale(0.85); }
+    .board-wrap { flex:1; position:relative; width:100%; overflow:hidden; touch-action:none; display:flex; align-items:center; justify-content:center; }
+    canvas { display:block; width:100%; height:100%; }
+    .mode-banner { position:absolute; top:8px; left:50%; transform:translateX(-50%); background:var(--navy); color:#fff; padding:6px 16px; border-radius:20px; font-size:13px; font-weight:600; z-index:10; display:flex; align-items:center; gap:8px; }
+    .mode-banner button { background:rgba(255,255,255,0.2); border:none; color:#fff; border-radius:10px; padding:2px 8px; font-size:12px; }
+    .bottom-dock { display:flex; align-items:center; justify-content:center; gap:28px; padding:10px 16px 16px; }
+    .booster-btn { position:relative; width:64px; height:64px; border-radius:50%; background:#fff; border:1.5px solid #e5e7eb; box-shadow:0 6px 16px rgba(0,0,0,0.08); display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; }
+    .booster-btn:active { transform:scale(0.92); }
+    .booster-btn.active { border-color:var(--blue); background:#eff6ff; box-shadow:0 0 0 3px rgba(0,122,255,0.2); }
+    .booster-icon { font-size:26px; line-height:1; }
+    .booster-label { font-size:10px; font-weight:600; color:var(--muted); margin-top:3px; }
+    .badge { position:absolute; top:-4px; right:-4px; background:var(--blue); color:#fff; font-size:11px; font-weight:700; min-width:24px; height:24px; padding:0 6px; border-radius:12px; display:flex; align-items:center; justify-content:center; border:2px solid #fff; }
+    .badge.ad { background:#2563eb; font-size:10px; }
+    .modal { position:fixed; inset:0; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px; }
+    .modal.full { background:var(--surface); padding:0; align-items:stretch; }
+    .hidden { display:none !important; }
+    .card { background:#fff; border-radius:24px; padding:24px; width:100%; max-width:340px; text-align:center; box-shadow:0 20px 40px rgba(0,0,0,0.18); }
+    .card h2 { font-size:22px; font-weight:800; color:var(--navy); margin-bottom:8px; }
+    .card p { font-size:14px; color:var(--muted); margin-bottom:20px; line-height:1.5; }
+    .btn { width:100%; padding:14px; border-radius:14px; border:none; font-size:16px; font-weight:700; cursor:pointer; margin-bottom:10px; }
+    .btn-primary { background:var(--blue); color:#fff; }
+    .btn-secondary { background:var(--surface); color:var(--text); }
+    .sheet { width:100%; height:100%; display:flex; flex-direction:column; background:var(--surface); }
+    .sheet-header { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #e5e7eb; }
+    .sheet-title { font-size:18px; font-weight:700; }
+    .sheet-done { color:var(--blue); font-size:16px; font-weight:600; background:none; border:none; cursor:pointer; }
+    .sheet-body { flex:1; overflow-y:auto; padding:16px; }
+    .group { background:#fff; border-radius:14px; overflow:hidden; margin-bottom:18px; }
+    .row { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #f3f4f6; cursor:pointer; }
+    .row:last-child { border-bottom:none; }
+    .row-left { display:flex; align-items:center; gap:12px; font-size:16px; font-weight:500; }
+    .row-ico { width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:16px; }
+    .switch { position:relative; width:48px; height:28px; }
+    .switch input { opacity:0; width:0; height:0; }
+    .slider { position:absolute; inset:0; background:#e5e7eb; border-radius:28px; transition:.2s; }
+    .slider:before { content:""; position:absolute; height:22px; width:22px; left:3px; bottom:3px; background:#fff; border-radius:50%; transition:.2s; }
+    input:checked + .slider { background:var(--green); }
+    input:checked + .slider:before { transform:translateX(20px); }
+    .lvl-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; }
+    .lvl-cell { aspect-ratio:1; border-radius:12px; background:#fff; border:1px solid #e5e7eb; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; cursor:pointer; }
+    .lvl-cell.done { background:#eff6ff; color:var(--blue); border-color:#bfdbfe; }
+    .lvl-cell.curr { background:var(--blue); color:#fff; border-color:var(--blue); }
+    .lvl-cell.locked { background:#e5e7eb; color:#9ca3af; cursor:not-allowed; }
+  </style>
 </head>
 <body>
-  <div id="homeScreen" style="position:fixed;inset:0;background:linear-gradient(180deg,#f8fafc 0%,#e2e8f0 100%);z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;">
-    <div style="width:92px;height:92px;border-radius:24px;background:#0f172a;display:flex;align-items:center;justify-content:center;box-shadow:0 12px 28px rgba(15,23,42,0.2);margin-bottom:18px;">
-      <span style="font-size:46px;color:#38bdf8;">↗</span>
+  <div id="app">
+    <div class="top-bar">
+      <button class="icon-btn" id="btnLevels">&#8249;</button>
+      <div class="level-title" id="levelTitle">Level 1</div>
+      <button class="icon-btn" id="btnOptions">&#9881;</button>
     </div>
-    <h1 style="font-size:32px;font-weight:900;color:#0f172a;letter-spacing:-0.5px;">Arrow Escape</h1>
-    <p style="color:#64748b;font-size:14px;margin:6px 0 28px;">100 Worlds · 10,000 Mind-Bending Puzzles</p>
-    <button id="playHomeBtn" class="primary-btn" style="max-width:260px;font-size:18px;padding:16px;box-shadow:0 8px 20px rgba(59,130,246,0.35);">▶ PLAY LEVEL <span id="homeLvlNum">1</span></button>
-    <button id="worldsHomeBtn" style="margin-top:12px;width:100%;max-width:260px;padding:13px;border:none;border-radius:12px;background:#ffffff;color:#0f172a;font-weight:700;font-size:15px;box-shadow:0 4px 12px rgba(0,0,0,0.06);">🌍 Select World</button>
-    <p style="position:fixed;bottom:18px;font-size:11px;font-weight:700;color:#94a3b8;letter-spacing:1px;">THE LAST SOVEREIGN STUDIO</p>
+    <div class="sub-bar">
+      <div class="pill">&#10148; <span id="arrowCount">0</span></div>
+      <div class="hearts" id="heartsBox"><span class="heart">&#10084;</span><span class="heart">&#10084;</span><span class="heart">&#10084;</span></div>
+      <div class="pill" id="diffBadge">Normal</div>
+    </div>
+    <div class="board-wrap" id="boardWrap">
+      <div class="mode-banner hidden" id="eraserBanner">Tap any arrow to erase <button id="cancelEraser">Cancel</button></div>
+      <canvas id="gameCanvas"></canvas>
+    </div>
+    <div class="bottom-dock">
+      <button class="booster-btn" id="btnHint"><span class="booster-icon">&#128161;</span><span class="booster-label">Hint</span><span class="badge" id="badgeHint">1</span></button>
+      <button class="booster-btn" id="btnEraser"><span class="booster-icon">&#129532;</span><span class="booster-label">Eraser</span><span class="badge" id="badgeEraser">1</span></button>
+      <button class="booster-btn" id="btnScale"><span class="booster-icon">&#128207;</span><span class="booster-label">Scale</span><span class="badge" id="badgeScale">1</span></button>
+    </div>
   </div>
 
-  <div id="app">
-    <header class="top-bar">
-      <button id="levelsBtn" class="icon-btn">☰</button>
-      <div class="level-title" id="levelLabel">Level 1</div>
-      <div style="display:flex;gap:4px;">
-        <button id="restartBtn" class="icon-btn">↻</button>
-        <button id="settingsBtn" class="icon-btn">⚙️</button>
-      </div>
-    </header>
-    <div class="sub-bar">
-      <div class="pill" id="arrowCountPill">↗ 0</div>
-      <div class="hearts" id="heartsBox">❤️❤️❤️</div>
-      <div class="pill diff" id="diffTag">Easy</div>
+  <div class="modal hidden" id="winModal"><div class="card"><div style="font-size:44px;margin-bottom:8px;">&#127881;</div><h2 id="winTitle">Level Completed!</h2><p>Brilliant logic! Ready for the next brain teaser?</p><button class="btn btn-primary" id="btnNextLevel">Next Level</button></div></div>
+  <div class="modal hidden" id="loseModal"><div class="card"><div style="font-size:44px;margin-bottom:8px;">&#128148;</div><h2>Out of Hearts!</h2><p>Watch a short video ad to restore 3 hearts and continue.</p><button class="btn btn-primary" id="btnReviveAd">&#9654; Watch Ad &amp; Revive</button><button class="btn btn-secondary" id="btnRestartLevel">Restart Level</button></div></div>
+
+  <div class="modal full hidden" id="optionsModal"><div class="sheet"><div class="sheet-header"><div style="width:40px;"></div><div class="sheet-title">Options</div><button class="sheet-done" id="closeOptions">Done</button></div><div class="sheet-body">
+    <div class="group">
+      <div class="row"><div class="row-left"><div class="row-ico" style="background:#007aff;">&#128266;</div>Sound Effects</div><label class="switch"><input type="checkbox" id="optSound" checked><span class="slider"></span></label></div>
+      <div class="row"><div class="row-left"><div class="row-ico" style="background:#34c759;">&#128243;</div>Vibration</div><label class="switch"><input type="checkbox" id="optVib" checked><span class="slider"></span></label></div>
     </div>
-    <div id="modeBanner" class="mode-banner hidden">🧽 Eraser Active: Tap any arrow to remove!</div>
-    <main class="board-wrap"><canvas id="gameCanvas"></canvas></main>
-    <footer class="bottom-bar">
-      <button id="hintBtn" class="circle-btn">💡<span class="badge blue" id="hintBadge">2</span></button>
-      <button id="eraserBtn" class="circle-btn">🧽<span class="badge green" id="eraserBadge">Ad</span></button>
-      <button id="rulerBtn" class="circle-btn">📏<span class="badge blue" id="rulerBadge">3</span></button>
-    </footer>
-  </div>
-  <div id="endModal" class="modal hidden">
-    <div class="modal-card">
-      <h2 id="endTitle">Level Cleared!</h2><p id="endSub">Great logic!</p>
-      <button id="endActionBtn" class="primary-btn">Next Level</button>
+    <div class="group">
+      <div class="row" id="openHelp"><div class="row-left"><div class="row-ico" style="background:#34c759;">?</div>Help &amp; FAQ</div><span style="color:#9ca3af;">&#8250;</span></div>
+      <div class="row" id="openAbout"><div class="row-left"><div class="row-ico" style="background:#007aff;">i</div>About Game</div><span style="color:#9ca3af;">&#8250;</span></div>
+      <div class="row" id="openPrivacy"><div class="row-left"><div class="row-ico" style="background:#5856d6;">&#128737;</div>Privacy &amp; Ads</div><span style="color:#9ca3af;">&#8250;</span></div>
     </div>
-  </div>
-  <div id="levelsModal" class="modal hidden">
-    <div class="sheet-card">
-      <div class="sheet-header">
-        <span id="worldTitleHeader" style="font-weight:700;">World 1</span>
-        <button id="closeLevels" class="link-btn">Done</button>
-      </div>
-      <div style="display:flex;gap:8px;margin-bottom:12px;">
-        <button id="prevWorldBtn" class="primary-btn" style="padding:8px;">◀ Prev</button>
-        <button id="nextWorldBtn" class="primary-btn" style="padding:8px;">Next ▶</button>
-      </div>
-      <div id="levelGrid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;max-height:50dvh;overflow-y:auto;"></div>
-    </div>
-  </div>
-  <div id="optionsModal" class="modal hidden">
-    <div class="sheet-card">
-      <div class="sheet-header"><span></span><h3>Options</h3><button id="closeOptions" class="link-btn">Done</button></div>
-      <div class="option-group">
-        <div class="option-row"><span>🔊 Sounds</span><input type="checkbox" id="optSound" checked /></div>
-        <div class="option-row"><span>📳 Vibration</span><input type="checkbox" id="optVib" checked /></div>
-        <div class="option-row"><span>🔍 Reset Zoom</span><button id="resetZoomBtn" class="link-btn">Reset</button></div>
-      </div>
-      <div class="option-group">
-        <div class="option-row" id="howToPlayRow"><span>❓ How to Play</span><span>›</span></div>
-        <div class="option-row" id="aboutRow"><span>ℹ️ About Game</span><span>›</span></div>
-      </div>
-      <div id="infoBox" class="info-box hidden"></div>
-    </div>
-  </div>
+    <div class="group"><div class="row" id="restartFromMenu"><div class="row-left"><div class="row-ico" style="background:#ff3b30;">&#8635;</div>Restart Current Level</div><span style="color:#9ca3af;">&#8250;</span></div></div>
+  </div></div>
+
+
+  <div class="modal full hidden" id="infoModal"><div class="sheet"><div class="sheet-header"><button class="sheet-done" id="backInfo">&#8249; Back</button><div class="sheet-title" id="infoTitle">Help</div><div style="width:40px;"></div></div><div class="sheet-body" id="infoBody"></div></div></div>
+  <div class="modal full hidden" id="levelsModal"><div class="sheet"><div class="sheet-header"><div style="width:40px;"></div><div class="sheet-title">Levels (1 - 2000)</div><button class="sheet-done" id="closeLevels">Done</button></div><div class="sheet-body"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;"><button class="btn btn-secondary" style="width:auto;padding:8px 14px;margin:0;" id="prevPage">&#8249; Prev 50</button><strong id="pageLabel">Levels 1 - 50</strong><button class="btn btn-secondary" style="width:auto;padding:8px 14px;margin:0;" id="nextPage">Next 50 &#8250;</button></div><div class="lvl-grid" id="lvlGrid"></div></div></div></div>
+  <div class="modal hidden" id="adSimModal"><div class="card"><div style="font-size:40px;margin-bottom:8px;">&#127916;</div><h2>Rewarded Video Ad</h2><p>Unlocking your booster in <strong id="adSimTimer">3</strong>s...</p></div></div>
   <script src="admob.js"></script>
-  <script src="levels/world1.js?v=60"></script>
-  <script src="js/game.js?v=60"></script>
+  <script src="js/game.js"></script>
 </body>
 </html>

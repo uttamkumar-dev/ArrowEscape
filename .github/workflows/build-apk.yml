@@ -1,7 +1,8 @@
-name: Build Arrow Escape APK
+name: Build Arrow Puzzle APK
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -10,22 +11,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Install & Add Android
+      - name: Install & Sync Capacitor
         run: |
           npm install
-          npm install -D @capacitor/assets
-          npx cap add android
-          npx capacitor-assets generate --android || true
+          npx cap add android || true
           npx cap sync android
+      - name: Apply Custom Icon & App Name
+        run: |
+          find android/app/src/main/res -name "ic_launcher*.png" -exec cp www/icon.png {} \;
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          sed -i 's|<string name="app_name">.*</string>|<string name="app_name">Arrow Puzzle: Tap Escape</string>|g' android/app/src/main/res/values/strings.xml
       - name: Fix AdMob Crash in Manifest
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|</application>|    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>\n    </application>|g' "$MANIFEST"
+          sed -i 's|</application>|    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>\n</application>|g' "$MANIFEST"
       - name: Build Debug APK
         run: |
           cd android
@@ -34,5 +38,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ArrowEscape-APK
+          name: ArrowPuzzle-TapEscape-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk

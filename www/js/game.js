@@ -1,248 +1,269 @@
-const canvas = document.getElementById("gameCanvas");
-const ctx = canvas.getContext("2d");
-let currentLevel = parseInt(localStorage.getItem("ae_snake_lvl") || "1", 10);
-let hintsLeft = 1, erasersLeft = 1, rulersLeft = 1;
-let state = null, hearts = 3, hintId = null, eraserMode = false, rulerActive = false;
-let soundOn = true, vibOn = true, browsingWorld = Math.floor((currentLevel - 1) / 100);
-let cam = { scale: 1, x: 0, y: 0 }, pointers = new Map(), lastPinchDist = 0, isDragging = false, dragMoved = false, lastPan = { x: 0, y: 0 };
+(() => {
+  const MAX_LEVELS = 2000;
+  const DIRS = [{ name:'UP', dx:0, dy:-1 }, { name:'DOWN', dx:0, dy:1 }, { name:'LEFT', dx:-1, dy:0 }, { name:'RIGHT', dx:1, dy:0 }];
+  let unlockedLevel = parseInt(localStorage.getItem('ap_unlocked') || '1', 10);
+  let currentLevel = parseInt(localStorage.getItem('ap_current') || '1', 10);
+  let soundOn = localStorage.getItem('ap_sound') !== '0';
+  let vibOn = localStorage.getItem('ap_vib') !== '0';
+  let gridW = 7, gridH = 7, validMask = [], arrows = [], lives = 3;
+  let boosters = { hint: 1, eraser: 1, scale: 1 };
+  let hintArrowId = null, eraserActive = false, scaleActive = false, levelsClearedSession = 0;
+  let cam = { scale: 1, x: 0, y: 0 }, pointers = new Map(), lastPinchDist = null, dragMoved = false, downPos = { x: 0, y: 0 };
+  const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d'), wrap = document.getElementById('boardWrap');
 
-const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-function sfx(freq, type = "sine", dur = 0.1) {
-  if (!soundOn) return;
-  if (audioCtx.state === "suspended") audioCtx.resume();
-  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-  o.type = type; o.frequency.setValueAtTime(freq, audioCtx.currentTime);
-  g.gain.setValueAtTime(0.09, audioCtx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-  o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
-}
-function resizeCanvas() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-}
-window.addEventListener("resize", () => { resizeCanvas(); draw(); });
+  let audioCtx = null;
+  function playTone(type) {
+    if (!soundOn) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain(), now = audioCtx.currentTime;
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      if (type === 'whoosh') { osc.type = 'sine'; osc.frequency.setValueAtTime(320, now); osc.frequency.exponentialRampToValueAtTime(780, now + 0.14); gain.gain.setValueAtTime(0.15, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15); osc.start(now); osc.stop(now + 0.15); }
+      else if (type === 'error') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(160, now); osc.frequency.linearRampToValueAtTime(110, now + 0.18); gain.gain.setValueAtTime(0.16, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19); osc.start(now); osc.stop(now + 0.19); }
+      else if (type === 'win') { osc.type = 'triangle'; osc.frequency.setValueAtTime(523, now); osc.frequency.setValueAtTime(659, now + 0.1); osc.frequency.setValueAtTime(784, now + 0.2); gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4); osc.start(now); osc.stop(now + 0.4); }
+    } catch (e) {}
+  }
+  const vibrate = (ms) => { if (vibOn && navigator.vibrate) navigator.vibrate(ms); };
 
-function getLayout() {
-  const side = Math.min(canvas.width - 20, canvas.height - 200);
-  const offX = (canvas.width - side) / 2;
-  const offY = (canvas.height - side) / 2 + 8;
-  return { offX, offY, cell: side / state.size };
-}
+  function mulberry32(a) {
+    return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
 
-function loadLevel(lvl) {
-  currentLevel = lvl; localStorage.setItem("ae_snake_lvl", currentLevel);
-  const data = generateSnakePuzzle(lvl);
-  hearts = 3; hintsLeft = 1; erasersLeft = 1; rulersLeft = 1;
-  hintId = null; eraserMode = false; rulerActive = false; cam = { scale: 1, x: 0, y: 0 };
-  document.getElementById("modeBanner").classList.add("hidden");
-  document.getElementById("eraserBtn").classList.remove("active");
-  document.getElementById("rulerBtn").classList.remove("active");
-  state = { ...data, arrows: data.arrows.map(a => ({ ...a, flying: false, slitherDist: 0, track: null, blockedDot: null, permanentlyRed: false })) };
-  document.getElementById("levelLabel").textContent = "Level " + lvl;
-  const diffEl = document.getElementById("diffTag");
-  diffEl.textContent = state.tier; diffEl.className = "pill diff " + state.tier.toLowerCase().replace(" ", "");
-  updateHUD(); resizeCanvas(); draw();
-}
+  function getLevelConfig(lvl) {
+    if (lvl <= 10) return { w: 5 + Math.floor(lvl / 3), h: 6 + Math.floor(lvl / 3), maxLen: 4, shape: 'RECT', diff: 'Normal', multiColor: false };
+    if (lvl <= 40) return { w: 8, h: 9, maxLen: 6, shape: lvl % 5 === 0 ? 'DIAMOND' : 'RECT', diff: 'Normal', multiColor: lvl % 10 === 0 };
+    if (lvl <= 150) return { w: 10, h: 11, maxLen: 8, shape: ['RECT', 'HEART', 'FRAME', 'CROSS'][lvl % 4], diff: 'Hard', multiColor: lvl % 7 === 0 };
+    if (lvl <= 600) return { w: 11, h: 12, maxLen: 10, shape: ['RECT', 'HEART', 'DIAMOND', 'FRAME', 'CROSS'][lvl % 5], diff: 'Hard', multiColor: lvl % 6 === 0 };
+    return { w: 12, h: 14, maxLen: 12, shape: ['RECT', 'HEART', 'DIAMOND', 'FRAME', 'CROSS'][lvl % 5], diff: 'Master', multiColor: lvl % 5 === 0 };
+  }
 
-function updateHUD() {
-  const active = state.arrows.filter(a => !a.flying).length;
-  document.getElementById("arrowCountPill").textContent = "↗ " + active;
-  document.getElementById("heartsBox").textContent = "❤️".repeat(hearts) + "🤍".repeat(3 - hearts);
-  document.getElementById("hintBadge").textContent = hintsLeft > 0 ? hintsLeft : "Ad";
-  document.getElementById("hintBadge").className = "badge " + (hintsLeft > 0 ? "blue" : "green");
-  document.getElementById("eraserBadge").textContent = erasersLeft > 0 ? erasersLeft : "Ad";
-  document.getElementById("eraserBadge").className = "badge " + (erasersLeft > 0 ? "blue" : "green");
-  document.getElementById("rulerBadge").textContent = rulersLeft > 0 ? rulersLeft : "Ad";
-  document.getElementById("rulerBadge").className = "badge " + (rulersLeft > 0 ? "blue" : "green");
-}
-function getOccupiedGrid() {
-  const occ = Array.from({ length: state.size }, () => Array(state.size).fill(null));
-  (state.walls || []).forEach(w => { occ[w.r][w.c] = "WALL"; });
-  state.arrows.forEach(a => { if (!a.flying) a.path.forEach(p => { occ[p.r][p.c] = a.id; }); });
-  return occ;
-}
-function refreshBlockedStates() {
-  const occ = getOccupiedGrid();
-  state.arrows.forEach(a => {
-    if (!a.flying && a.permanentlyRed) {
-      const b = getBlockedCell(occ, state.size, a.path[0], a.dir);
-      if (!b) { a.permanentlyRed = false; a.blockedDot = null; } else { a.blockedDot = b; }
+  function buildShapeMask(w, h, shape) {
+    const mask = Array.from({ length: h }, () => Array(w).fill(true)), cx = (w - 1) / 2, cy = (h - 1) / 2;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (shape === 'DIAMOND') mask[y][x] = (Math.abs(x - cx) / (w / 2) + Math.abs(y - cy) / (h / 2)) <= 1.05;
+      else if (shape === 'CROSS') mask[y][x] = (Math.abs(x - cx) <= w * 0.24) || (Math.abs(y - cy) <= h * 0.24);
+      else if (shape === 'FRAME') mask[y][x] = !(Math.abs(x - cx) < w * 0.22 && Math.abs(y - cy) < h * 0.22);
+      else if (shape === 'HEART') { const nx = (x - cx) / (w * 0.48), ny = -(y - cy) / (h * 0.45) + 0.15; mask[y][x] = (Math.pow(nx * nx + ny * ny - 1, 3) - nx * nx * Math.pow(ny, 3)) <= 0.12; }
+    }
+    return mask;
+  }
+
+  function generateLevel(lvl) {
+    const cfg = getLevelConfig(lvl); gridW = cfg.w; gridH = cfg.h; validMask = buildShapeMask(gridW, gridH, cfg.shape);
+    const rng = mulberry32(lvl * 9973 + 1337), occupied = Array.from({ length: gridH }, () => Array(gridW).fill(null)), generated = [];
+    const palette = ['#0a194e', '#e11d48', '#d97706', '#059669', '#2563eb'], candidates = [];
+    for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) if (validMask[y][x]) candidates.push({ x, y });
+    let attempts = 0, idCounter = 1;
+    while (attempts < 450) {
+      attempts++;
+      const start = candidates[Math.floor(rng() * candidates.length)];
+      if (occupied[start.y][start.x] !== null) continue;
+      let chosenDir = null;
+      for (const d of [...DIRS].sort(() => rng() - 0.5)) {
+        let rx = start.x + d.dx, ry = start.y + d.dy, clear = true;
+        while (rx >= 0 && rx < gridW && ry >= 0 && ry < gridH) { if (occupied[ry][rx] !== null) { clear = false; break; } rx += d.dx; ry += d.dy; }
+        if (clear) { chosenDir = d; break; }
+      }
+      if (!chosenDir) continue;
+      const targetLen = 2 + Math.floor(rng() * (cfg.maxLen - 1)), cells = [{ x: start.x, y: start.y }], tempSet = new Set([`${start.x},${start.y}`]);
+      let bx = start.x - chosenDir.dx, by = start.y - chosenDir.dy;
+      if (bx < 0 || bx >= gridW || by < 0 || by >= gridH || !validMask[by][bx] || occupied[by][bx] !== null) continue;
+      cells.push({ x: bx, y: by }); tempSet.add(`${bx},${by}`);
+      while (cells.length < targetLen) {
+        const tail = cells[cells.length - 1]; let grew = false;
+        for (const nd of [...DIRS].sort(() => rng() - 0.5)) {
+          const nx = tail.x + nd.dx, ny = tail.y + nd.dy;
+          if (nx >= 0 && nx < gridW && ny >= 0 && ny < gridH && validMask[ny][nx] && occupied[ny][nx] === null && !tempSet.has(`${nx},${ny}`)) {
+            cells.push({ x: nx, y: ny }); tempSet.add(`${nx},${ny}`); grew = true; break;
+          }
+        }
+        if (!grew) break;
+      }
+      const id = idCounter++;
+      for (const c of cells) occupied[c.y][c.x] = id;
+      generated.push({ id, cells, dir: chosenDir, color: cfg.multiColor ? palette[id % palette.length] : '#0a194e', flying: false, flyDist: 0, shake: 0 });
+    }
+    arrows = generated; document.getElementById('diffBadge').textContent = cfg.diff;
+  }
+  function isArrowFree(arrow) {
+    const head = arrow.cells[0]; let rx = head.x + arrow.dir.dx, ry = head.y + arrow.dir.dy;
+    while (rx >= 0 && rx < gridW && ry >= 0 && ry < gridH) {
+      for (const o of arrows) { if (o.id !== arrow.id && !o.flying && o.cells.some(c => c.x === rx && c.y === ry)) return false; }
+      rx += arrow.dir.dx; ry += arrow.dir.dy;
+    }
+    return true;
+  }
+
+  function loadLevel(lvl) {
+    currentLevel = Math.max(1, Math.min(MAX_LEVELS, lvl)); localStorage.setItem('ap_current', currentLevel);
+    lives = 3; boosters = { hint: 1, eraser: 1, scale: 1 }; hintArrowId = null; eraserActive = false; scaleActive = false; cam = { scale: 1, x: 0, y: 0 };
+    generateLevel(currentLevel); updateHUD();
+  }
+
+  function updateHUD() {
+    document.getElementById('levelTitle').textContent = `Level ${currentLevel}`;
+    document.getElementById('arrowCount').textContent = arrows.filter(a => !a.flying).length;
+    document.querySelectorAll('#heartsBox .heart').forEach((el, i) => el.classList.toggle('lost', i >= lives));
+    [['badgeHint', boosters.hint], ['badgeEraser', boosters.eraser], ['badgeScale', boosters.scale]].forEach(([id, v]) => {
+      const el = document.getElementById(id); el.textContent = v > 0 ? v : 'Ad'; el.classList.toggle('ad', v === 0);
+    });
+    document.getElementById('btnEraser').classList.toggle('active', eraserActive);
+    document.getElementById('btnScale').classList.toggle('active', scaleActive);
+    document.getElementById('eraserBanner').classList.toggle('hidden', !eraserActive);
+  }
+
+  function getMetrics() {
+    const r = wrap.getBoundingClientRect(), cell = Math.min((r.width - 56) / gridW, (r.height - 56) / gridH, 42);
+    return { width: r.width, height: r.height, cell, startX: (r.width - cell * gridW) / 2, startY: (r.height - cell * gridH) / 2 };
+  }
+
+  function screenToGrid(sx, sy) {
+    const m = getMetrics(), cx = m.width / 2, cy = m.height / 2;
+    return { gx: Math.floor(((sx - cx - cam.x) / cam.scale + cx - m.startX) / m.cell), gy: Math.floor(((sy - cy - cam.y) / cam.scale + cy - m.startY) / m.cell) };
+  }
+
+  function render() {
+    const dpr = window.devicePixelRatio || 1, r = wrap.getBoundingClientRect();
+    if (canvas.width !== Math.floor(r.width * dpr) || canvas.height !== Math.floor(r.height * dpr)) { canvas.width = Math.floor(r.width * dpr); canvas.height = Math.floor(r.height * dpr); }
+    ctx.save(); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, r.width, r.height);
+    const m = getMetrics();
+    ctx.translate(m.width / 2 + cam.x, m.height / 2 + cam.y); ctx.scale(cam.scale, cam.scale); ctx.translate(-m.width / 2, -m.height / 2);
+
+    ctx.fillStyle = '#d1d5db';
+    for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) {
+      if (!validMask[y][x]) continue;
+      ctx.beginPath(); ctx.arc(m.startX + (x + 0.5) * m.cell, m.startY + (y + 0.5) * m.cell, Math.max(1.5, m.cell * 0.055), 0, Math.PI * 2); ctx.fill();
+    }
+
+    if (scaleActive) {
+      ctx.save(); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
+      for (const a of arrows) {
+        if (a.flying) continue;
+        const h = a.cells[0], hx = m.startX + (h.x + 0.5) * m.cell, hy = m.startY + (h.y + 0.5) * m.cell;
+        ctx.strokeStyle = isArrowFree(a) ? 'rgba(52,199,89,0.55)' : 'rgba(255,59,48,0.35)';
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + a.dir.dx * m.cell * 14, hy + a.dir.dy * m.cell * 14); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    for (let i = arrows.length - 1; i >= 0; i--) {
+      const a = arrows[i];
+      if (a.flying) { a.flyDist += m.cell * 0.65; if (a.flyDist > Math.max(m.width, m.height) * 1.4) { arrows.splice(i, 1); continue; } }
+      if (a.shake > 0) a.shake *= 0.82;
+      const shakeX = a.shake > 0.2 ? Math.sin(a.shake * 25) * 5 : 0, isHint = a.id === hintArrowId;
+      const col = isHint ? '#10b981' : (a.shake > 0.5 ? '#ff3b30' : a.color);
+      ctx.save(); ctx.translate(a.dir.dx * a.flyDist + shakeX, a.dir.dy * a.flyDist);
+      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(2.6, m.cell * 0.13); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (isHint) { ctx.shadowColor = 'rgba(16,185,129,0.6)'; ctx.shadowBlur = 10; }
+      ctx.beginPath();
+      for (let k = a.cells.length - 1; k >= 0; k--) {
+        const c = a.cells[k], px = m.startX + (c.x + 0.5) * m.cell, py = m.startY + (c.y + 0.5) * m.cell;
+        if (k === a.cells.length - 1) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      const h = a.cells[0], hx = m.startX + (h.x + 0.5) * m.cell + a.dir.dx * (m.cell * 0.16), hy = m.startY + (h.y + 0.5) * m.cell + a.dir.dy * (m.cell * 0.16), hs = Math.max(5.5, m.cell * 0.24);
+      ctx.beginPath();
+      if (a.dir.name === 'RIGHT') { ctx.moveTo(hx + hs * 0.6, hy); ctx.lineTo(hx - hs * 0.6, hy - hs * 0.55); ctx.lineTo(hx - hs * 0.6, hy + hs * 0.55); }
+      else if (a.dir.name === 'LEFT') { ctx.moveTo(hx - hs * 0.6, hy); ctx.lineTo(hx + hs * 0.6, hy - hs * 0.55); ctx.lineTo(hx + hs * 0.6, hy + hs * 0.55); }
+      else if (a.dir.name === 'UP') { ctx.moveTo(hx, hy - hs * 0.6); ctx.lineTo(hx - hs * 0.55, hy + hs * 0.6); ctx.lineTo(hx + hs * 0.55, hy + hs * 0.6); }
+      else { ctx.moveTo(hx, hy + hs * 0.6); ctx.lineTo(hx - hs * 0.55, hy - hs * 0.6); ctx.lineTo(hx + hs * 0.55, hy - hs * 0.6); }
+      ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    ctx.restore(); requestAnimationFrame(render);
+  }
+  function handleTap(cx, cy) {
+    const r = wrap.getBoundingClientRect(), { gx, gy } = screenToGrid(cx - r.left, cy - r.top);
+    if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) return;
+    const tapped = arrows.find(a => !a.flying && a.cells.some(c => c.x === gx && c.y === gy));
+    if (!tapped) return;
+    if (eraserActive || isArrowFree(tapped)) {
+      eraserActive = false; tapped.flying = true; if (hintArrowId === tapped.id) hintArrowId = null;
+      playTone('whoosh'); vibrate(20); updateHUD();
+      if (arrows.filter(a => !a.flying).length === 0) {
+        setTimeout(() => {
+          playTone('win');
+          if (currentLevel >= unlockedLevel && unlockedLevel < MAX_LEVELS) { unlockedLevel = currentLevel + 1; localStorage.setItem('ap_unlocked', unlockedLevel); }
+          document.getElementById('winTitle').textContent = `Level ${currentLevel} Completed!`;
+          document.getElementById('winModal').classList.remove('hidden');
+        }, 350);
+      }
+    } else {
+      tapped.shake = 1.0; lives = Math.max(0, lives - 1); playTone('error'); vibrate([40, 40, 40]); updateHUD();
+      if (lives === 0) setTimeout(() => document.getElementById('loseModal').classList.remove('hidden'), 280);
+    }
+  }
+
+  wrap.addEventListener('pointerdown', (e) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) { downPos = { x: e.clientX, y: e.clientY }; dragMoved = false; }
+    else if (pointers.size === 2) { const p = Array.from(pointers.values()); lastPinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); }
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) dragMoved = true;
+      if (dragMoved && cam.scale > 1.02) { cam.x += e.clientX - prev.x; cam.y += e.clientY - prev.y; }
+    } else if (pointers.size === 2) {
+      dragMoved = true; const p = Array.from(pointers.values()), dist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      if (lastPinchDist) cam.scale = Math.max(0.85, Math.min(3.2, cam.scale * (dist / lastPinchDist)));
+      lastPinchDist = dist;
     }
   });
-}
-function buildSlitherTrack(a) {
-  const d = DIRS[a.dir], rev = [...a.path].reverse(), head = a.path[0];
-  for (let s = 1; s <= state.size + a.path.length + 5; s++) rev.push({ r: head.r + d.dr * s, c: head.c + d.dc * s });
-  return rev;
-}
-function checkWin() {
-  if (state.arrows.length === 0) {
-    sfx(760, "sine", 0.25);
-    maybeShowInterstitial(); showModal("Level " + currentLevel + " Cleared!", "Every arrow escaped!", "Next Level ➔", () => loadLevel(currentLevel + 1));
-  }
-}
-function processTap(clientX, clientY) {
-  const rect = canvas.getBoundingClientRect(), cx = canvas.width / 2, cy = canvas.height / 2;
-  const sx = (clientX - rect.left - cx - cam.x) / cam.scale + cx;
-  const sy = (clientY - rect.top - cy - cam.y) / cam.scale + cy;
-  const { offX, offY, cell } = getLayout();
-  const c = Math.floor((sx - offX) / cell), r = Math.floor((sy - offY) / cell);
-  if (r < 0 || r >= state.size || c < 0 || c >= state.size) return;
-  const tapped = state.arrows.find(a => !a.flying && a.path.some(p => p.r === r && p.c === c));
-  if (!tapped) return;
-  if (eraserMode) {
-    state.arrows = state.arrows.filter(a => a.id !== tapped.id); eraserMode = false;
-    document.getElementById("eraserBtn").classList.remove("active"); document.getElementById("modeBanner").classList.add("hidden");
-    refreshBlockedStates(); sfx(640, "sine", 0.15); updateHUD(); checkWin(); return;
-  }
-  const occ = getOccupiedGrid(), blocker = getBlockedCell(occ, state.size, tapped.path[0], tapped.dir);
-  if (!blocker) {
-    tapped.flying = true; tapped.slitherDist = 0; tapped.track = buildSlitherTrack(tapped);
-    tapped.blockedDot = null; tapped.permanentlyRed = false; hintId = null;
-    refreshBlockedStates(); sfx(560, "triangle", 0.12); updateHUD();
-  } else {
-    if (!tapped.permanentlyRed) { tapped.permanentlyRed = true; hearts = Math.max(0, hearts - 1); }
-    tapped.blockedDot = blocker; sfx(160, "sawtooth", 0.18);
-    if (vibOn && navigator.vibrate) navigator.vibrate(60); updateHUD();
-    if (hearts === 0) setTimeout(() => showModal("Out of Hearts!", "Retry this puzzle to find the right order.", "Try Again", () => loadLevel(currentLevel)), 250);
-  }
-}
-canvas.addEventListener("pointerdown", e => {
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 1) { isDragging = true; dragMoved = false; lastPan = { x: e.clientX, y: e.clientY }; }
-  else if (pointers.size === 2) { const pts = [...pointers.values()]; lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); }
-});
-canvas.addEventListener("pointermove", e => {
-  if (!pointers.has(e.pointerId)) return;
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 2) {
-    const pts = [...pointers.values()], dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-    if (lastPinchDist > 0) cam.scale = Math.max(0.45, Math.min(6.0, cam.scale * (dist / lastPinchDist)));
-    lastPinchDist = dist; dragMoved = true;
-  } else if (pointers.size === 1 && isDragging) {
-    const dx = e.clientX - lastPan.x, dy = e.clientY - lastPan.y;
-    if (Math.hypot(dx, dy) > 5) dragMoved = true;
-    if (dragMoved) { cam.x += dx; cam.y += dy; lastPan = { x: e.clientX, y: e.clientY }; }
-  }
-});
-canvas.addEventListener("pointerup", e => {
-  if (pointers.size === 1 && !dragMoved) processTap(e.clientX, e.clientY);
-  pointers.delete(e.pointerId); if (pointers.size < 2) lastPinchDist = 0; if (pointers.size === 0) isDragging = false;
-});
-function showModal(title, sub, btnText, cb) {
-  document.getElementById("endTitle").textContent = title; document.getElementById("endSub").textContent = sub;
-  const btn = document.getElementById("endActionBtn"); btn.textContent = btnText;
-  btn.onclick = () => { document.getElementById("endModal").classList.add("hidden"); cb(); };
-  document.getElementById("endModal").classList.remove("hidden");
-}
-function getPointOnTrack(track, dist, offX, offY, cell) {
-  const maxIdx = track.length - 1, clamped = Math.max(0, Math.min(dist, maxIdx));
-  const idx = Math.floor(clamped), frac = clamped - idx, p1 = track[idx], p2 = track[Math.min(idx + 1, maxIdx)];
-  return { x: offX + (p1.c + (p2.c - p1.c) * frac) * cell + cell / 2, y: offY + (p1.r + (p2.r - p1.r) * frac) * cell + cell / 2 };
-}
-function drawSnakeArrow(a, offX, offY, cell) {
-  let color = a.permanentlyRed ? "#ef4444" : (hintId === a.id ? "#2563eb" : "#141e30");
-  if (!a.flying && (a.blockedDot || rulerActive)) {
-    const head = a.path[0], d = DIRS[a.dir];
-    const hx = offX + head.c * cell + cell / 2, hy = offY + head.r * cell + cell / 2;
-    const occ = getOccupiedGrid(), hit = a.blockedDot || getBlockedCell(occ, state.size, head, a.dir);
-    const tx = hit ? (offX + hit.c * cell + cell / 2) : (hx + d.dc * canvas.width * 2);
-    const ty = hit ? (offY + hit.r * cell + cell / 2) : (hy + d.dr * canvas.height * 2);
-    ctx.save(); ctx.strokeStyle = a.blockedDot ? "rgba(239,68,68,0.85)" : (hit ? "rgba(245,158,11,0.75)" : "rgba(16,185,129,0.85)");
-    ctx.lineWidth = 1.6; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tx, ty); ctx.stroke();
-    if (hit) { ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(tx, ty, 2.8, 0, Math.PI * 2); ctx.fill(); }
-    ctx.restore();
-  }
-  ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color;
-  ctx.lineWidth = Math.max(1.4, cell * 0.085); ctx.lineCap = "butt"; ctx.lineJoin = "miter";
-  let pts = [];
-  if (!a.flying) { for (let i = a.path.length - 1; i >= 0; i--) pts.push({ x: offX + a.path[i].c * cell + cell / 2, y: offY + a.path[i].r * cell + cell / 2 }); }
-  else {
-    const bodyLen = a.path.length - 1, startD = a.slitherDist, endD = startD + bodyLen;
-    pts.push(getPointOnTrack(a.track, startD, offX, offY, cell));
-    for (let k = Math.floor(startD) + 1; k <= Math.floor(endD); k++) pts.push(getPointOnTrack(a.track, k, offX, offY, cell));
-    pts.push(getPointOnTrack(a.track, endD, offX, offY, cell));
-  }
-  ctx.beginPath(); pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)); ctx.stroke();
-  const headPt = pts[pts.length - 1], angle = Math.atan2(DIRS[a.dir].dr, DIRS[a.dir].dc), hs = Math.max(4.5, cell * 0.24);
-  ctx.translate(headPt.x, headPt.y); ctx.rotate(angle);
-  ctx.beginPath(); ctx.moveTo(hs * 0.75, 0); ctx.lineTo(-hs * 0.55, -hs * 0.48); ctx.lineTo(-hs * 0.55, hs * 0.48); ctx.closePath(); ctx.fill(); ctx.restore();
-}
-function draw() {
-  if (!state) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  const cx = canvas.width / 2, cy = canvas.height / 2;
-  ctx.translate(cx + cam.x, cy + cam.y); ctx.scale(cam.scale, cam.scale); ctx.translate(-cx, -cy);
-  const { offX, offY, cell } = getLayout();
-  if (rulerActive) {
-    ctx.save(); ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.lineWidth = 1;
-    for (let i = 0; i <= state.size; i++) {
-      ctx.beginPath(); ctx.moveTo(offX + i * cell, -canvas.height * 2); ctx.lineTo(offX + i * cell, canvas.height * 3); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-canvas.width * 2, offY + i * cell); ctx.lineTo(canvas.width * 3, offY + i * cell); ctx.stroke();
+  wrap.addEventListener('pointerup', (e) => {
+    pointers.delete(e.pointerId); if (pointers.size < 2) lastPinchDist = null;
+    if (pointers.size === 0 && !dragMoved) handleTap(e.clientX, e.clientY);
+  });
+
+  const runHint = () => { const f = arrows.find(a => !a.flying && isArrowFree(a)); if (f) { hintArrowId = f.id; playTone('whoosh'); updateHUD(); } };
+  document.getElementById('btnHint').addEventListener('click', () => boosters.hint > 0 ? (boosters.hint--, runHint()) : window.AdManager.showRewarded(runHint));
+  document.getElementById('btnEraser').addEventListener('click', () => {
+    if (eraserActive) { eraserActive = false; updateHUD(); return; }
+    boosters.eraser > 0 ? (boosters.eraser--, eraserActive = true, updateHUD()) : window.AdManager.showRewarded(() => { eraserActive = true; updateHUD(); });
+  });
+  document.getElementById('cancelEraser').addEventListener('click', () => { eraserActive = false; updateHUD(); });
+  document.getElementById('btnScale').addEventListener('click', () => {
+    if (scaleActive) { scaleActive = false; updateHUD(); return; }
+    boosters.scale > 0 ? (boosters.scale--, scaleActive = true, updateHUD()) : window.AdManager.showRewarded(() => { scaleActive = true; updateHUD(); });
+  });
+
+  document.getElementById('btnNextLevel').addEventListener('click', () => {
+    document.getElementById('winModal').classList.add('hidden');
+    if (++levelsClearedSession % 3 === 0) window.AdManager.showInterstitial();
+    loadLevel(currentLevel + 1);
+  });
+  document.getElementById('btnReviveAd').addEventListener('click', () => window.AdManager.showRewarded(() => { document.getElementById('loseModal').classList.add('hidden'); lives = 3; updateHUD(); }));
+  document.getElementById('btnRestartLevel').addEventListener('click', () => { document.getElementById('loseModal').classList.add('hidden'); loadLevel(currentLevel); });
+
+  const optModal = document.getElementById('optionsModal'), infoModal = document.getElementById('infoModal'), lvlModal = document.getElementById('levelsModal');
+  document.getElementById('btnOptions').addEventListener('click', () => optModal.classList.remove('hidden'));
+  document.getElementById('closeOptions').addEventListener('click', () => optModal.classList.add('hidden'));
+  document.getElementById('optSound').checked = soundOn;
+  document.getElementById('optSound').addEventListener('change', (e) => { soundOn = e.target.checked; localStorage.setItem('ap_sound', soundOn ? '1' : '0'); });
+  document.getElementById('optVib').checked = vibOn;
+  document.getElementById('optVib').addEventListener('change', (e) => { vibOn = e.target.checked; localStorage.setItem('ap_vib', vibOn ? '1' : '0'); });
+  document.getElementById('restartFromMenu').addEventListener('click', () => { optModal.classList.add('hidden'); loadLevel(currentLevel); });
+
+  const showInfo = (t, h) => { document.getElementById('infoTitle').textContent = t; document.getElementById('infoBody').innerHTML = h; infoModal.classList.remove('hidden'); };
+  document.getElementById('backInfo').addEventListener('click', () => infoModal.classList.add('hidden'));
+  document.getElementById('openHelp').addEventListener('click', () => showInfo('Help & FAQ', '<div class="group" style="padding:16px;line-height:1.6;font-size:14px;"><b>How do I play?</b><p style="color:#4b5563;margin:6px 0 12px;">Tap arrows with a clear path forward. Clear all arrows to win!</p><b>Boosters:</b><p style="color:#4b5563;margin:6px 0 12px;">Hint highlights a free arrow. Eraser removes any arrow you tap. Scale shows path lines. 1 free use per level, then watch a short ad.</p><b>Zoom:</b><p style="color:#4b5563;margin-top:6px;">Pinch with 2 fingers to zoom in on large levels.</p></div>'));
+  document.getElementById('openAbout').addEventListener('click', () => showInfo('About Game', '<div class="group" style="padding:20px;text-align:center;"><img src="icon.png" style="width:72px;height:72px;border-radius:16px;border:1px solid #e5e7eb;margin-bottom:10px;"/><h3>Arrow Puzzle: Tap Escape</h3><p style="color:#6b7280;font-size:13px;margin-top:4px;">Version 1.0.0</p><p style="color:#6b7280;font-size:12px;margin-top:8px;">&copy; 2026 THE LAST SOVEREIGN STUDIO</p></div>'));
+  document.getElementById('openPrivacy').addEventListener('click', () => showInfo('Privacy & Ads', '<div class="group" style="padding:16px;line-height:1.6;font-size:14px;color:#4b5563;"><p>Progress is saved locally on your device. Google AdMob serves banner, interstitial, and optional rewarded ads.</p></div>'));
+
+  let page = 0;
+  function renderGrid() {
+    const s = page * 50 + 1, e = Math.min(MAX_LEVELS, s + 49), g = document.getElementById('lvlGrid');
+    document.getElementById('pageLabel').textContent = `Levels ${s} - ${e}`; g.innerHTML = '';
+    for (let i = s; i <= e; i++) {
+      const d = document.createElement('div'); d.className = 'lvl-cell' + (i === currentLevel ? ' curr' : i < unlockedLevel ? ' done' : i > unlockedLevel ? ' locked' : ''); d.textContent = i;
+      if (i <= unlockedLevel) d.addEventListener('click', () => { lvlModal.classList.add('hidden'); loadLevel(i); });
+      g.appendChild(d);
     }
-    ctx.restore();
   }
-  (state.walls || []).forEach(w => { ctx.fillStyle = "#64748b"; ctx.beginPath(); ctx.roundRect(offX + w.c * cell + 2, offY + w.r * cell + 2, cell - 4, cell - 4, 3); ctx.fill(); });
-  for (let i = state.arrows.length - 1; i >= 0; i--) {
-    const a = state.arrows[i];
-    if (a.flying) { a.slitherDist += 0.36; if (a.slitherDist > a.track.length - a.path.length + 1) { state.arrows.splice(i, 1); checkWin(); continue; } }
-    drawSnakeArrow(a, offX, offY, cell);
-  }
-  ctx.restore();
-}
-setInterval(() => { if (state) draw(); }, 25);
+  document.getElementById('btnLevels').addEventListener('click', () => { page = Math.floor((currentLevel - 1) / 50); renderGrid(); lvlModal.classList.remove('hidden'); });
+  document.getElementById('closeLevels').addEventListener('click', () => lvlModal.classList.add('hidden'));
+  document.getElementById('prevPage').addEventListener('click', () => { if (page > 0) { page--; renderGrid(); } });
+  document.getElementById('nextPage').addEventListener('click', () => { if ((page + 1) * 50 < MAX_LEVELS) { page++; renderGrid(); } });
 
-function renderWorldLevels() {
-  const startLvl = browsingWorld * 100 + 1;
-  document.getElementById("worldTitleHeader").textContent = "World " + (browsingWorld + 1) + " (" + startLvl + "–" + (startLvl + 99) + ")";
-  const grid = document.getElementById("levelGrid"); grid.innerHTML = "";
-  for (let i = 0; i < 100; i++) {
-    const lvlNum = startLvl + i, btn = document.createElement("button"); btn.textContent = lvlNum;
-    Object.assign(btn.style, { padding: "10px 4px", borderRadius: "10px", border: "none", fontWeight: "700", background: lvlNum === currentLevel ? "#3b82f6" : "#ffffff", color: lvlNum === currentLevel ? "#ffffff" : "#0f172a" });
-    btn.onclick = () => { document.getElementById("levelsModal").classList.add("hidden"); loadLevel(lvlNum); };
-    grid.appendChild(btn);
-  }
-}
-document.getElementById("levelsBtn").onclick = () => { browsingWorld = Math.floor((currentLevel - 1) / 100); renderWorldLevels(); document.getElementById("levelsModal").classList.remove("hidden"); };
-document.getElementById("closeLevels").onclick = () => document.getElementById("levelsModal").classList.add("hidden");
-document.getElementById("prevWorldBtn").onclick = () => { if (browsingWorld > 0) { browsingWorld--; renderWorldLevels(); } };
-document.getElementById("nextWorldBtn").onclick = () => { if (browsingWorld < 99) { browsingWorld++; renderWorldLevels(); } };
-document.getElementById("hintBtn").onclick = () => {
-  const occ = getOccupiedGrid(), valid = state.arrows.find(a => !a.flying && isHeadClear(occ, state.size, a.path[0], a.dir));
-  if (!valid) return;
-  if (hintsLeft > 0) { hintsLeft--; hintId = valid.id; sfx(680, "sine", 0.14); updateHUD(); }
-
-  else { showRewardedAd(() => { hintId = valid.id; sfx(680, "sine", 0.14); updateHUD(); }); }
-};
-document.getElementById("eraserBtn").onclick = () => {
-  if (eraserMode) { eraserMode = false; document.getElementById("eraserBtn").classList.remove("active"); document.getElementById("modeBanner").classList.add("hidden"); return; }
-  if (erasersLeft > 0) { erasersLeft--; updateHUD(); } else { showRewardedAd(() => { eraserMode = true; document.getElementById("eraserBtn").classList.add("active"); document.getElementById("modeBanner").classList.remove("hidden"); sfx(500, "sine", 0.08); }); return; }
-  eraserMode = true; document.getElementById("eraserBtn").classList.add("active"); document.getElementById("modeBanner").classList.remove("hidden"); sfx(500, "sine", 0.08);
-};
-document.getElementById("rulerBtn").onclick = () => {
-  if (rulerActive) { rulerActive = false; document.getElementById("rulerBtn").classList.remove("active"); return; }
-  if (rulersLeft > 0) { rulersLeft--; rulerActive = true; document.getElementById("rulerBtn").classList.add("active"); sfx(620, "sine", 0.1); updateHUD(); }
-  else { showRewardedAd(() => { rulerActive = true; document.getElementById("rulerBtn").classList.add("active"); sfx(620, "sine", 0.1); updateHUD(); }); }
-};
-document.getElementById("restartBtn").onclick = () => loadLevel(currentLevel);
-document.getElementById("settingsBtn").onclick = () => document.getElementById("optionsModal").classList.remove("hidden");
-document.getElementById("closeOptions").onclick = () => document.getElementById("optionsModal").classList.add("hidden");
-document.getElementById("resetZoomBtn").onclick = () => { cam = { scale: 1, x: 0, y: 0 }; document.getElementById("optionsModal").classList.add("hidden"); };
-document.getElementById("optSound").onchange = e => soundOn = e.target.checked;
-document.getElementById("optVib").onchange = e => vibOn = e.target.checked;
-document.getElementById("howToPlayRow").onclick = () => { const b = document.getElementById("infoBox"); b.textContent = "Pinch with 2 fingers to Zoom In or Zoom Out. Tap an arrow with a clear path to slither it off the board!"; b.classList.remove("hidden"); };
-document.getElementById("aboutRow").onclick = () => { const b = document.getElementById("infoBox"); b.textContent = "Arrow Escape v1.0 — 100 Worlds & 10,000 Levels by THE LAST SOVEREIGN STUDIO."; b.classList.remove("hidden"); };
-loadLevel(currentLevel);
-
-document.getElementById("homeLvlNum").textContent = currentLevel;
-document.getElementById("playHomeBtn").onclick = () => {
-  document.getElementById("homeScreen").classList.add("hidden");
-  loadLevel(currentLevel);
-};
-document.getElementById("worldsHomeBtn").onclick = () => {
-  document.getElementById("homeScreen").classList.add("hidden");
-  browsingWorld = Math.floor((currentLevel - 1) / 100);
-  renderWorldLevels();
-  document.getElementById("levelsModal").classList.remove("hidden");
-};
+  loadLevel(currentLevel); requestAnimationFrame(render);
+})();

@@ -1,6 +1,8 @@
 {
   "appId": "com.lastsovereign.arrowescape",
-  "appName": "Arrow Escape",
+  "appName": "Arrow Puzzle: Tap Escape",
   "webDir": "www",
-  "server": { "androidScheme": "https" }
+  "server": {
+    "androidScheme": "https"
+  }
 }
