@@ -182,7 +182,7 @@
 
     const alive = [];
     for (const a of arrows) {
-      if (a.flying) a.snakeProg += 0.65;
+      if (a.flying) a.snakeProg += 0.24;
       const pts = getSnakePoints(a, m);
       if (!pts) continue;
       alive.push(a);
@@ -199,9 +199,13 @@
       for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
       ctx.stroke();
 
-      const tip = pts[pts.length - 1], prev = pts[pts.length - 2];
-      const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x), hs = Math.max(6, m.cell * 0.25);
-      const hx = tip.x + Math.cos(ang) * (m.cell * 0.14), hy = tip.y + Math.sin(ang) * (m.cell * 0.14);
+      const tip = pts[pts.length - 1];
+      let prev = pts[pts.length - 2];
+      for (let j = pts.length - 2; j >= 0; j--) {
+        if (Math.hypot(tip.x - pts[j].x, tip.y - pts[j].y) > 2) { prev = pts[j]; break; }
+      }
+      const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x), hs = Math.max(7, m.cell * 0.28);
+      const hx = tip.x + Math.cos(ang) * (hs * 0.35), hy = tip.y + Math.sin(ang) * (hs * 0.35);
       ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
       ctx.beginPath(); ctx.moveTo(hs * 0.6, 0); ctx.lineTo(-hs * 0.6, -hs * 0.55); ctx.lineTo(-hs * 0.6, hs * 0.55); ctx.closePath(); ctx.fill();
       ctx.restore(); ctx.restore();
