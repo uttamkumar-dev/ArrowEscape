@@ -2,6 +2,8 @@
   const MAX_LEVELS = 2000;
   const DIRS = [{ name:'UP', dx:0, dy:-1 }, { name:'DOWN', dx:0, dy:1 }, { name:'LEFT', dx:-1, dy:0 }, { name:'RIGHT', dx:1, dy:0 }];
   let unlockedLevel = parseInt(localStorage.getItem('ap_unlocked') || '1', 10);
+  let coins = parseInt(localStorage.getItem('ap_coins') || '0', 10);
+  let floaters = [];
   let currentLevel = parseInt(localStorage.getItem('ap_current') || '1', 10);
   let soundOn = localStorage.getItem('ap_sound') !== '0';
   let vibOn = localStorage.getItem('ap_vib') !== '0';
@@ -103,6 +105,7 @@
   function updateHUD() {
     document.getElementById('levelTitle').textContent = `Level ${currentLevel}`;
     document.getElementById('arrowCount').textContent = arrows.filter(a => !a.flying).length;
+    const cc = document.getElementById('coinCount'); if (cc) cc.textContent = coins;
     document.querySelectorAll('#heartsBox .heart').forEach((el, i) => el.classList.toggle('lost', i >= lives));
     [['badgeHint', boosters.hint], ['badgeEraser', boosters.eraser], ['badgeScale', boosters.scale]].forEach(([id, v]) => {
       const el = document.getElementById(id); el.textContent = v > 0 ? v : 'Ad'; el.classList.toggle('ad', v === 0);
@@ -161,6 +164,7 @@
     if (canvas.width !== Math.floor(r.width * dpr) || canvas.height !== Math.floor(r.height * dpr)) { canvas.width = Math.floor(r.width * dpr); canvas.height = Math.floor(r.height * dpr); }
     ctx.save(); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, r.width, r.height);
     const m = getMetrics();
+    ctx.beginPath(); ctx.rect(0, 0, m.width, m.height); ctx.clip();
     ctx.translate(m.width / 2 + cam.x, m.height / 2 + cam.y); ctx.scale(cam.scale, cam.scale); ctx.translate(-m.width / 2, -m.height / 2);
 
     ctx.fillStyle = '#d1d5db';
@@ -211,6 +215,14 @@
       ctx.restore(); ctx.restore();
     }
     arrows = alive;
+    ctx.restore();
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const fl = floaters[i]; fl.y -= 1.1; fl.alpha -= 0.022;
+      if (fl.alpha <= 0) { floaters.splice(i, 1); continue; }
+      ctx.save(); ctx.globalAlpha = fl.alpha; ctx.font = 'bold 20px sans-serif';
+      ctx.fillStyle = '#ff3b30'; ctx.textAlign = 'center';
+      ctx.fillText('-1 \u2764', fl.x, fl.y); ctx.restore();
+    }
     ctx.restore(); requestAnimationFrame(render);
   }
   function handleTap(cx, cy) {
@@ -232,7 +244,8 @@
         }, 420);
       }
     } else {
-      tapped.shake = 1.0; lives = Math.max(0, lives - 1); playTone('error'); vibrate([40, 40, 40]); updateHUD();
+      tapped.shake = 1.0; lives = Math.max(0, lives - 1);
+      floaters.push({ x: cx - r.left, y: cy - r.top - 10, alpha: 1.0 }); playTone('error'); vibrate([40, 40, 40]); updateHUD();
       if (lives === 0) setTimeout(() => document.getElementById('loseModal').classList.remove('hidden'), 280);
     }
   }
@@ -272,10 +285,15 @@
     boosters.scale > 0 ? (boosters.scale--, scaleActive = true, updateHUD()) : window.AdManager.showRewarded(() => { scaleActive = true; updateHUD(); });
   });
 
-  document.getElementById('btnNextLevel').addEventListener('click', () => {
+  const finishWin = (reward) => {
+    coins += reward; localStorage.setItem('ap_coins', coins);
     document.getElementById('winModal').classList.add('hidden');
     if (++levelsClearedSession % 3 === 0) window.AdManager.showInterstitial();
     loadLevel(currentLevel + 1);
+  };
+  document.getElementById('btnNextLevel').addEventListener('click', () => finishWin(25));
+  document.getElementById('btnDoubleAd').addEventListener('click', () => {
+    window.AdManager.showRewarded(() => finishWin(50));
   });
   document.getElementById('btnReviveAd').addEventListener('click', () => window.AdManager.showRewarded(() => { document.getElementById('loseModal').classList.add('hidden'); lives = 3; updateHUD(); }));
   document.getElementById('btnRestartLevel').addEventListener('click', () => { document.getElementById('loseModal').classList.add('hidden'); loadLevel(currentLevel); });
