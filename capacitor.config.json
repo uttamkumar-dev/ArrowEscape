@@ -1,0 +1,6 @@
+{
+  "appId": "com.lastsovereign.arrowescape",
+  "appName": "Arrow Escape",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
