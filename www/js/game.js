@@ -3,6 +3,17 @@
   const DIRS = [{ name:'UP', dx:0, dy:-1 }, { name:'DOWN', dx:0, dy:1 }, { name:'LEFT', dx:-1, dy:0 }, { name:'RIGHT', dx:1, dy:0 }];
   let unlockedLevel = parseInt(localStorage.getItem('ap_unlocked') || '1', 10);
   let coins = parseInt(localStorage.getItem('ap_coins') || '0', 10);
+  let activeSkin = localStorage.getItem('ap_skin') || 'classic';
+  let ownedSkins = JSON.parse(localStorage.getItem('ap_owned_skins') || '["classic"]');
+  let floaters = [];
+  const SKINS = [
+    { id:'classic', name:'Classic Navy (Light)', bg:'#ffffff', dot:'#d1d5db', arrow:'#0a194e', cost:0 },
+    { id:'neon', name:'Cyber Dark Neon', bg:'#0f172a', dot:'#334155', arrow:'#38bdf8', cost:100 },
+    { id:'emerald', name:'Mint Emerald', bg:'#ecfdf5', dot:'#a7f3d0', arrow:'#047857', cost:150 },
+    { id:'royal', name:'Royal Gold Dark', bg:'#18181b', dot:'#3f3f46', arrow:'#facc15', cost:250 }
+  ];
+  const getSkin = () => SKINS.find(s => s.id === activeSkin) || SKINS[0];
+  let coins = parseInt(localStorage.getItem('ap_coins') || '0', 10);
   let floaters = [];
   let currentLevel = parseInt(localStorage.getItem('ap_current') || '1', 10);
   let soundOn = localStorage.getItem('ap_sound') !== '0';
@@ -106,6 +117,7 @@
     document.getElementById('levelTitle').textContent = `Level ${currentLevel}`;
     document.getElementById('arrowCount').textContent = arrows.filter(a => !a.flying).length;
     const cc = document.getElementById('coinCount'); if (cc) cc.textContent = coins;
+    const cc = document.getElementById('coinCount'); if (cc) cc.textContent = coins;
     document.querySelectorAll('#heartsBox .heart').forEach((el, i) => el.classList.toggle('lost', i >= lives));
     [['badgeHint', boosters.hint], ['badgeEraser', boosters.eraser], ['badgeScale', boosters.scale]].forEach(([id, v]) => {
       const el = document.getElementById(id); el.textContent = v > 0 ? v : 'Ad'; el.classList.toggle('ad', v === 0);
@@ -163,11 +175,13 @@
     const dpr = window.devicePixelRatio || 1, r = wrap.getBoundingClientRect();
     if (canvas.width !== Math.floor(r.width * dpr) || canvas.height !== Math.floor(r.height * dpr)) { canvas.width = Math.floor(r.width * dpr); canvas.height = Math.floor(r.height * dpr); }
     ctx.save(); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, r.width, r.height);
-    const m = getMetrics();
+    const m = getMetrics(), sk = getSkin();
+    document.body.style.background = sk.bg;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, m.width, m.height); ctx.clip();
     ctx.beginPath(); ctx.rect(0, 0, m.width, m.height); ctx.clip();
     ctx.translate(m.width / 2 + cam.x, m.height / 2 + cam.y); ctx.scale(cam.scale, cam.scale); ctx.translate(-m.width / 2, -m.height / 2);
 
-    ctx.fillStyle = '#d1d5db';
+    ctx.fillStyle = sk.dot;
     for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) {
       if (!validMask[y][x]) continue;
       ctx.beginPath(); ctx.arc(m.startX + (x + 0.5) * m.cell, m.startY + (y + 0.5) * m.cell, Math.max(1.5, m.cell * 0.055), 0, Math.PI * 2); ctx.fill();
@@ -193,7 +207,7 @@
 
       if (a.shake > 0) a.shake *= 0.82;
       const shakeX = a.shake > 0.2 ? Math.sin(a.shake * 25) * 5 : 0, isHint = a.id === hintArrowId;
-      const col = isHint ? '#10b981' : (a.shake > 0.5 ? '#ff3b30' : a.color);
+      const col = isHint ? '#10b981' : (a.shake > 0.5 ? '#ff3b30' : (sk.id !== 'classic' ? sk.arrow : a.color));
       ctx.save(); ctx.translate(shakeX, 0);
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(2.6, m.cell * 0.13); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       if (isHint) { ctx.shadowColor = 'rgba(16,185,129,0.6)'; ctx.shadowBlur = 10; }
@@ -245,6 +259,7 @@
       }
     } else {
       tapped.shake = 1.0; lives = Math.max(0, lives - 1);
+      floaters.push({ x: cx - r.left, y: cy - r.top - 10, alpha: 1.0 });
       floaters.push({ x: cx - r.left, y: cy - r.top - 10, alpha: 1.0 }); playTone('error'); vibrate([40, 40, 40]); updateHUD();
       if (lives === 0) setTimeout(() => document.getElementById('loseModal').classList.remove('hidden'), 280);
     }
@@ -328,5 +343,43 @@
   document.getElementById('prevPage').addEventListener('click', () => { if (page > 0) { page--; renderGrid(); } });
   document.getElementById('nextPage').addEventListener('click', () => { if ((page + 1) * 50 < MAX_LEVELS) { page++; renderGrid(); } });
 
+  
+  document.getElementById('btnNextLevel').onclick = () => {
+    coins += 25; localStorage.setItem('ap_coins', coins);
+    document.getElementById('winModal').classList.add('hidden');
+    if (++levelsClearedSession % 3 === 0) window.AdManager.showInterstitial();
+    loadLevel(currentLevel + 1);
+  };
+  document.getElementById('btnDoubleAd').onclick = () => window.AdManager.showRewarded(() => {
+    coins += 50; localStorage.setItem('ap_coins', coins);
+    document.getElementById('winModal').classList.add('hidden');
+    if (++levelsClearedSession % 3 === 0) window.AdManager.showInterstitial();
+    loadLevel(currentLevel + 1);
+  });
+  const shopModal = document.getElementById('shopModal');
+  function renderShop() {
+    const list = document.getElementById('skinList'); list.innerHTML = '';
+    SKINS.forEach(s => {
+      const owned = ownedSkins.includes(s.id), active = activeSkin === s.id;
+      const row = document.createElement('div'); row.className = 'row';
+      row.innerHTML = `<div class="row-left"><div class="row-ico" style="background:${s.bg};border:1px solid #cbd5e1;color:${s.arrow};">&#10148;</div><div><b>${s.name}</b><div style="font-size:12px;color:#6b7280;">${active ? 'Equipped' : owned ? 'Owned' : s.cost + ' Coins or Free Ad'}</div></div></div>` +
+        (active ? '<span style="color:#34c759;font-weight:700;">Active</span>' : owned ? '<button class="pill" style="border:none;background:#007aff;color:#fff;">Use</button>' : `<div style="display:flex;gap:6px;"><button class="pill buy-c" style="border:none;">${s.cost} &#129689;</button><button class="pill buy-a" style="border:none;background:#f59e0b;color:#fff;">&#9654; Ad</button></div>`);
+      if (!active && owned) row.querySelector('button').onclick = () => { activeSkin = s.id; localStorage.setItem('ap_skin', activeSkin); renderShop(); };
+      if (!owned) {
+        row.querySelector('.buy-c').onclick = () => { if (coins >= s.cost) { coins -= s.cost; ownedSkins.push(s.id); activeSkin = s.id; localStorage.setItem('ap_coins', coins); localStorage.setItem('ap_owned_skins', JSON.stringify(ownedSkins)); localStorage.setItem('ap_skin', activeSkin); updateHUD(); renderShop(); } else alert('Not enough coins!'); };
+        row.querySelector('.buy-a').onclick = () => window.AdManager.showRewarded(() => { ownedSkins.push(s.id); activeSkin = s.id; localStorage.setItem('ap_owned_skins', JSON.stringify(ownedSkins)); localStorage.setItem('ap_skin', activeSkin); renderShop(); });
+      }
+      list.appendChild(row);
+    });
+  }
+  document.getElementById('btnShop').onclick = () => { renderShop(); shopModal.classList.remove('hidden'); };
+  document.getElementById('closeShop').onclick = () => shopModal.classList.add('hidden');
+  document.addEventListener('backbutton', () => {
+    for (const id of ['infoModal', 'shopModal', 'levelsModal', 'optionsModal']) {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
+    }
+  });
+  updateHUD();
   loadLevel(currentLevel); requestAnimationFrame(render);
 })();
