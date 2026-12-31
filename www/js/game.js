@@ -66,12 +66,12 @@
     const palette = ['#0a194e', '#e11d48', '#d97706', '#059669', '#2563eb'];
 
     if (gameMode === 'moving') {
-      // MOVING ARROWS MODE: Snakes slither continuously around closed loops on the map!
-      gridW = lvl <= 10 ? 7 : lvl <= 50 ? 9 : 11;
-      gridH = lvl <= 10 ? 8 : lvl <= 50 ? 10 : 12;
+      // DENSE MOVING ARROWS MODE: Multiple snakes per ring, scaling up every level!
+      gridW = Math.min(12, 7 + Math.floor(lvl / 4));
+      gridH = Math.min(14, 8 + Math.floor(lvl / 4));
       validMask = buildShapeMask(gridW, gridH, selectedMap !== 'AUTO' ? selectedMap : 'RECT');
       const loops = [];
-      const maxRings = Math.min(Math.floor(gridW / 2), 2 + Math.floor(lvl / 8));
+      const maxRings = Math.floor(Math.min(gridW, gridH) / 2);
       for (let r = 0; r < maxRings; r++) {
         const x1 = r, y1 = r, x2 = gridW - 1 - r, y2 = gridH - 1 - r;
         if (x2 - x1 < 2 || y2 - y1 < 2) break;
@@ -85,33 +85,33 @@
       }
       const generated = []; let id = 1;
       loops.forEach((ring, rIdx) => {
-        const count = Math.min(3, 1 + Math.floor((lvl + rIdx) / 4));
-        const len = Math.min(5, 3 + Math.floor(lvl / 15));
+        const len = Math.min(5, 3 + Math.floor(lvl / 12));
+        const maxFit = Math.max(1, Math.floor(ring.length / (len + 2)));
+        const count = Math.min(maxFit, 2 + Math.floor((lvl + rIdx) / 3));
         const step = Math.floor(ring.length / count);
         for (let c = 0; c < count; c++) {
-          if (step <= len + 1 && c > 0) continue;
           generated.push({
             id: id++, isLoop: true, loop: ring, headPos: (c * step) % ring.length,
-            len, speed: 0.045 + Math.min(0.05, lvl * 0.0005),
+            len, speed: 0.04 + Math.min(0.055, lvl * 0.0006),
             color: palette[id % palette.length], flying: false, flyX: 0, flyY: 0, flyDx: 0, flyDy: 0, shake: 0
           });
         }
       });
       arrows = generated;
-      document.getElementById('diffBadge').textContent = 'Moving';
+      document.getElementById('diffBadge').textContent = lvl > 15 ? 'Ultra Moving' : 'Moving';
       return;
     }
 
-    // CLASSIC MODE (99% Brain-Hard Zigzag Reverse-Solvable Maze)
-    gridW = lvl === 1 ? 6 : lvl <= 10 ? 8 : lvl <= 50 ? 10 : 12;
-    gridH = lvl === 1 ? 7 : lvl <= 10 ? 9 : lvl <= 50 ? 11 : 14;
-    const autoShape = lvl % 5 === 0 ? 'DIAMOND' : lvl % 7 === 0 ? 'HEART' : 'RECT';
+    // DENSE CLASSIC MODE: Progressive size + 98% packed interlocking zig-zag arrows!
+    gridW = Math.min(13, 6 + Math.floor((lvl - 1) / 2));
+    gridH = Math.min(15, 7 + Math.floor((lvl - 1) / 2));
+    const autoShape = lvl % 6 === 0 ? 'DIAMOND' : lvl % 8 === 0 ? 'HEART' : 'RECT';
     validMask = buildShapeMask(gridW, gridH, selectedMap !== 'AUTO' ? selectedMap : autoShape);
     const occupied = Array.from({ length: gridH }, () => Array(gridW).fill(null)), generated = [], candidates = [];
     for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) if (validMask[y][x]) candidates.push({ x, y });
 
-    let attempts = 0, idCounter = 1, maxLen = Math.min(15, 5 + Math.floor(lvl / 3));
-    while (attempts < 3500) {
+    let attempts = 0, idCounter = 1, maxLen = Math.min(16, 4 + Math.floor(lvl / 2));
+    while (attempts < 7500) {
       attempts++;
       const start = candidates[Math.floor(rng() * candidates.length)];
       if (occupied[start.y][start.x] !== null) continue;
@@ -130,7 +130,7 @@
       while (cells.length < targetLen) {
         const tail = cells[cells.length - 1];
         const turns = DIRS.filter(nd => !(nd.dx === lastDir.dx && nd.dy === lastDir.dy) && !(nd.dx === -lastDir.dx && nd.dy === -lastDir.dy)).sort(() => rng() - 0.5);
-        const ordered = rng() < 0.75 ? [...turns, lastDir] : [lastDir, ...turns];
+        const ordered = rng() < 0.8 ? [...turns, lastDir] : [lastDir, ...turns];
         let grew = false;
         for (const nd of ordered) {
           const nx = tail.x + nd.dx, ny = tail.y + nd.dy;
@@ -145,8 +145,9 @@
       generated.push({ id, isLoop: false, cells, dir: chosenDir, color: lvl % 4 === 0 ? palette[id % palette.length] : '#0a194e', flying: false, snakeProg: 0, shake: 0 });
     }
     arrows = generated;
-    document.getElementById('diffBadge').textContent = lvl > 20 ? 'IQ 99%' : 'Hard';
+    document.getElementById('diffBadge').textContent = lvl > 15 ? 'IQ 99%' : 'Hard';
   }
+
   function getLoopCells(a) {
     const out = [], L = a.loop.length, h = Math.floor(a.headPos);
     for (let i = 0; i < a.len; i++) out.push(a.loop[(h - i + L * 10) % L]);
