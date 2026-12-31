@@ -176,8 +176,10 @@ function generateLevel(lvl) {
 
     if (gameMode === 'moving') {
       // LIVING MAZE (CHALTI HUI BHOOLBHULAIYA): Dense interlocking snake tracks!
-      gridW = Math.min(13, 8 + Math.floor(lvl / 3));
-      gridH = Math.min(15, 9 + Math.floor(lvl / 3));
+      const wantedArrows = getTargetArrows(lvl);
+  const neededCells = wantedArrows * 6.5;
+  gridW = Math.max(24, Math.min(76, Math.round(Math.sqrt(neededCells * 0.85))));
+  gridH = Math.max(28, Math.min(88, Math.round(Math.sqrt(neededCells * 1.18))));
       validMask = buildShapeMask(gridW, gridH, selectedMap !== 'AUTO' ? selectedMap : ALL_SHAPES[(lvl - 1) % ALL_SHAPES.length]);
       const loops = [];
       const maxRings = Math.floor(Math.min(gridW, gridH) / 2);
