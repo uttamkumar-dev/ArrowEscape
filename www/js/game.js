@@ -51,17 +51,126 @@
   const vibrate = (ms) => { if (vibOn && navigator.vibrate) navigator.vibrate(ms); };
   function mulberry32(a) { return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
-  function buildShapeMask(w, h, shape) {
-    const mask = Array.from({ length: h }, () => Array(w).fill(true)), cx = (w - 1) / 2, cy = (h - 1) / 2;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      if (shape === 'DIAMOND') mask[y][x] = (Math.abs(x - cx) / (w / 2) + Math.abs(y - cy) / (h / 2)) <= 1.05;
-      else if (shape === 'CROSS') mask[y][x] = (Math.abs(x - cx) <= w * 0.24) || (Math.abs(y - cy) <= h * 0.24);
-      else if (shape === 'HEART') { const nx = (x - cx) / (w * 0.48), ny = -(y - cy) / (h * 0.45) + 0.15; mask[y][x] = (Math.pow(nx * nx + ny * ny - 1, 3) - nx * nx * Math.pow(ny, 3)) <= 0.12; }
-    }
-    return mask;
-  }
+  const ALL_SHAPES = [
+  'CIRCLE', 'SQUARE', 'HEART', 'BELAN', 'CAT', 'DOG', 'HOUSE', 'BALTY',
+  'ELEPHANT', 'BIKE', 'EARTH', 'SHER', 'HUMAN', 'TIGER', 'MACHINE',
+  'GIRAFFE', 'DIAMOND', 'RAVAN', 'CROSS', 'STAR'
+];
 
-  function generateLevel(lvl) {
+function getTargetArrows(lvl) {
+  if (lvl <= 50) return Math.round(100 + ((lvl - 1) / 49) * 30);
+  if (lvl <= 100) return Math.round(131 + ((lvl - 51) / 49) * 49);
+  if (lvl <= 150) return Math.round(181 - ((lvl - 101) / 49) * 51);
+  if (lvl <= 200) return Math.round(131 + ((lvl - 151) / 49) * 69);
+  if (lvl <= 250) return Math.round(200 + ((lvl - 201) / 49) * 60);
+  if (lvl <= 300) return Math.round(260 - ((lvl - 251) / 49) * 80);
+  if (lvl <= 500) return Math.round(181 + ((lvl - 301) / 199) * 239);
+  if (lvl <= 750) return Math.round(420 - ((lvl - 501) / 249) * 120);
+  if (lvl <= 1000) return Math.round(301 + ((lvl - 751) / 249) * 349);
+  if (lvl <= 1500) return Math.round(650 - ((lvl - 1001) / 499) * 200);
+  if (lvl <= 2000) return Math.round(451 + ((lvl - 1501) / 499) * 549);
+  const wave = ((lvl - 2001) % 100) / 100;
+  return Math.round(wave < 0.5 ? 550 + wave * 900 : 1000 - (wave - 0.5) * 900);
+}
+
+function buildShapeMask(w, h, shape) {
+  const mask = Array.from({ length: h }, () => Array(w).fill(false));
+  const cx = (w - 1) / 2, cy = (h - 1) / 2;
+  const dist = (x, y, px, py, rx, ry) => ((x - px) / rx) ** 2 + ((y - py) / ry) ** 2 <= 1;
+  const box = (x, y, x1, y1, x2, y2) => x >= x1 && x <= x2 && y >= y1 && y <= y2;
+
+  for (let y = 0; y < h; y++) {
+    const ny = y / (h - 1);
+    for (let x = 0; x < w; x++) {
+      const nx = x / (w - 1);
+      const dx = (x - cx) / (w / 2), dy = (y - cy) / (h / 2);
+
+      if (shape === 'SQUARE' || shape === 'RECT') {
+        mask[y][x] = true;
+      } else if (shape === 'CIRCLE' || shape === 'EARTH') {
+        mask[y][x] = dx * dx + dy * dy <= 0.94;
+      } else if (shape === 'DIAMOND') {
+        mask[y][x] = Math.abs(dx) + Math.abs(dy) <= 1.02;
+      } else if (shape === 'CROSS') {
+        mask[y][x] = Math.abs(dx) <= 0.36 || Math.abs(dy) <= 0.36;
+      } else if (shape === 'STAR') {
+        const ang = Math.atan2(dy, dx), rad = Math.hypot(dx, dy);
+        mask[y][x] = rad <= 0.68 + 0.30 * Math.cos(5 * ang - Math.PI / 2);
+      } else if (shape === 'HEART') {
+        const hx = dx * 1.15, hy = -dy * 1.15 + 0.15;
+        mask[y][x] = (hx * hx + hy * hy - 1) ** 3 - hx * hx * (hy ** 3) <= 0.08;
+      } else if (shape === 'BELAN') {
+        mask[y][x] = box(nx, ny, 0.22, 0.34, 0.78, 0.66) || box(nx, ny, 0.05, 0.43, 0.95, 0.57);
+      } else if (shape === 'BALTY') {
+        const halfW = 0.24 + (1 - ny) * 0.16;
+        mask[y][x] = (ny >= 0.28 && ny <= 0.92 && Math.abs(nx - 0.5) <= halfW) ||
+                     (ny < 0.28 && Math.abs(Math.hypot(nx - 0.5, (ny - 0.28) * 1.3) - 0.36) <= 0.06);
+      } else if (shape === 'HOUSE') {
+        const roof = ny >= 0.10 && ny <= 0.46 && Math.abs(nx - 0.5) <= (ny - 0.08) * 1.25;
+        const body = box(nx, ny, 0.18, 0.46, 0.82, 0.92);
+        mask[y][x] = roof || body;
+      } else if (shape === 'CAT') {
+        const head = dist(nx, ny, 0.5, 0.34, 0.24, 0.18);
+        const earL = ny >= 0.08 && ny <= 0.26 && Math.abs(nx - 0.33) <= (ny - 0.07) * 0.7;
+        const earR = ny >= 0.08 && ny <= 0.26 && Math.abs(nx - 0.67) <= (ny - 0.07) * 0.7;
+        const body = dist(nx, ny, 0.5, 0.70, 0.28, 0.24);
+        const tail = dist(nx, ny, 0.82, 0.66, 0.12, 0.22);
+        mask[y][x] = head || earL || earR || body || tail;
+      } else if (shape === 'DOG') {
+        const head = dist(nx, ny, 0.32, 0.32, 0.20, 0.17);
+        const ear = dist(nx, ny, 0.44, 0.36, 0.09, 0.16);
+        const snout = box(nx, ny, 0.08, 0.28, 0.26, 0.42);
+        const body = dist(nx, ny, 0.56, 0.62, 0.30, 0.19);
+        const legs = box(nx, ny, 0.34, 0.72, 0.46, 0.94) || box(nx, ny, 0.68, 0.72, 0.80, 0.94);
+        mask[y][x] = head || ear || snout || body || legs;
+      } else if (shape === 'ELEPHANT') {
+        const body = dist(nx, ny, 0.58, 0.54, 0.32, 0.25);
+        const head = dist(nx, ny, 0.28, 0.42, 0.18, 0.19);
+        const trunk = box(nx, ny, 0.08, 0.44, 0.19, 0.78) || box(nx, ny, 0.08, 0.70, 0.24, 0.80);
+        const legs = box(nx, ny, 0.36, 0.72, 0.50, 0.94) || box(nx, ny, 0.66, 0.72, 0.80, 0.94);
+        mask[y][x] = body || head || trunk || legs;
+      } else if (shape === 'SHER' || shape === 'TIGER') {
+        const mane = dist(nx, ny, 0.32, 0.40, shape === 'SHER' ? 0.25 : 0.20, shape === 'SHER' ? 0.24 : 0.18);
+        const body = dist(nx, ny, 0.58, 0.58, 0.32, 0.20);
+        const legs = box(nx, ny, 0.32, 0.70, 0.46, 0.94) || box(nx, ny, 0.68, 0.70, 0.82, 0.94);
+        const tail = box(nx, ny, 0.84, 0.36, 0.94, 0.62);
+        mask[y][x] = mane || body || legs || tail;
+      } else if (shape === 'GIRAFFE') {
+        const head = dist(nx, ny, 0.32, 0.14, 0.13, 0.09);
+        const neck = box(nx, ny, 0.30, 0.16, 0.44, 0.56);
+        const body = dist(nx, ny, 0.56, 0.62, 0.26, 0.17);
+        const legs = box(nx, ny, 0.36, 0.72, 0.48, 0.95) || box(nx, ny, 0.66, 0.72, 0.78, 0.95);
+        mask[y][x] = head || neck || body || legs;
+      } else if (shape === 'HUMAN') {
+        const head = dist(nx, ny, 0.5, 0.16, 0.13, 0.11);
+        const torso = box(nx, ny, 0.22, 0.30, 0.78, 0.60);
+        const legs = box(nx, ny, 0.32, 0.60, 0.47, 0.95) || box(nx, ny, 0.53, 0.60, 0.68, 0.95);
+        mask[y][x] = head || torso || legs;
+      } else if (shape === 'RAVAN') {
+        const mainHead = dist(nx, ny, 0.5, 0.18, 0.12, 0.11);
+        const sideHeads = box(nx, ny, 0.06, 0.16, 0.94, 0.29);
+        const crown = box(nx, ny, 0.42, 0.04, 0.58, 0.14);
+        const chest = box(nx, ny, 0.24, 0.31, 0.76, 0.64);
+        const arms = box(nx, ny, 0.08, 0.34, 0.92, 0.52);
+        const dhoti = box(nx, ny, 0.28, 0.64, 0.72, 0.95);
+        mask[y][x] = mainHead || sideHeads || crown || chest || arms || dhoti;
+      } else if (shape === 'BIKE') {
+        const w1 = dist(nx, ny, 0.24, 0.74, 0.19, 0.19);
+        const w2 = dist(nx, ny, 0.76, 0.74, 0.19, 0.19);
+        const frame = box(nx, ny, 0.22, 0.46, 0.76, 0.68) || box(nx, ny, 0.58, 0.26, 0.72, 0.52);
+        mask[y][x] = w1 || w2 || frame;
+      } else if (shape === 'MACHINE') {
+        const ang = Math.atan2(dy, dx), rad = Math.hypot(dx, dy);
+        mask[y][x] = rad <= 0.76 + 0.16 * Math.sign(Math.cos(8 * ang));
+      } else {
+        mask[y][x] = true;
+      }
+    }
+  }
+  return mask;
+}
+
+function generateLevel(lvl) {
     const rng = mulberry32(lvl * 9973 + (gameMode === 'moving' ? 8888 : 4219));
     const palette = ['#0a194e', '#e11d48', '#d97706', '#059669', '#2563eb'];
 
@@ -69,7 +178,7 @@
       // LIVING MAZE (CHALTI HUI BHOOLBHULAIYA): Dense interlocking snake tracks!
       gridW = Math.min(13, 8 + Math.floor(lvl / 3));
       gridH = Math.min(15, 9 + Math.floor(lvl / 3));
-      validMask = buildShapeMask(gridW, gridH, selectedMap !== 'AUTO' ? selectedMap : 'RECT');
+      validMask = buildShapeMask(gridW, gridH, selectedMap !== 'AUTO' ? selectedMap : ALL_SHAPES[(lvl - 1) % ALL_SHAPES.length]);
       const loops = [];
       const maxRings = Math.floor(Math.min(gridW, gridH) / 2);
       for (let r = 0; r < maxRings; r++) {
@@ -111,7 +220,8 @@
     for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) if (validMask[y][x]) candidates.push({ x, y });
 
     let attempts = 0, idCounter = 1, maxLen = Math.min(9, 4 + Math.floor(lvl / 12));
-    while (attempts < 60000) {
+    const maxAttempts = Math.min(180000, wantedArrows * 180);
+  while (attempts < maxAttempts && arrows.length < wantedArrows) {
       attempts++;
       const start = candidates[Math.floor(rng() * candidates.length)];
       if (occupied[start.y][start.x] !== null) continue;
