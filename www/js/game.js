@@ -66,9 +66,9 @@
     const palette = ['#0a194e', '#e11d48', '#d97706', '#059669', '#2563eb'];
 
     if (gameMode === 'moving') {
-      // DENSE MOVING ARROWS MODE: Multiple snakes per ring, scaling up every level!
-      gridW = Math.min(12, 7 + Math.floor(lvl / 4));
-      gridH = Math.min(14, 8 + Math.floor(lvl / 4));
+      // LIVING MAZE (CHALTI HUI BHOOLBHULAIYA): Dense interlocking snake tracks!
+      gridW = Math.min(13, 8 + Math.floor(lvl / 3));
+      gridH = Math.min(15, 9 + Math.floor(lvl / 3));
       validMask = buildShapeMask(gridW, gridH, selectedMap !== 'AUTO' ? selectedMap : 'RECT');
       const loops = [];
       const maxRings = Math.floor(Math.min(gridW, gridH) / 2);
@@ -85,20 +85,20 @@
       }
       const generated = []; let id = 1;
       loops.forEach((ring, rIdx) => {
-        const len = Math.min(5, 3 + Math.floor(lvl / 12));
+        const len = Math.min(8, 4 + Math.floor(lvl / 6) + (rIdx === 0 ? 2 : 0));
         const maxFit = Math.max(1, Math.floor(ring.length / (len + 2)));
-        const count = Math.min(maxFit, 2 + Math.floor((lvl + rIdx) / 3));
+        const count = Math.min(maxFit, 2 + Math.floor((lvl + rIdx) / 2));
         const step = Math.floor(ring.length / count);
         for (let c = 0; c < count; c++) {
           generated.push({
             id: id++, isLoop: true, loop: ring, headPos: (c * step) % ring.length,
-            len, speed: 0.04 + Math.min(0.055, lvl * 0.0006),
-            color: palette[id % palette.length], flying: false, flyX: 0, flyY: 0, flyDx: 0, flyDy: 0, shake: 0
+            len, speed: 0.035 + Math.min(0.05, lvl * 0.0005),
+            color: palette[id % palette.length], flying: false, flyDist: 0, shake: 0
           });
         }
       });
       arrows = generated;
-      document.getElementById('diffBadge').textContent = lvl > 15 ? 'Ultra Moving' : 'Moving';
+      document.getElementById('diffBadge').textContent = 'Living Maze';
       return;
     }
 
@@ -154,19 +154,15 @@
     return out;
   }
 
-  function getLoopExitDir(a) {
+  function getLoopHeadDir(a) {
     const L = a.loop.length, h = Math.floor(a.headPos);
     const curr = a.loop[h % L], prev = a.loop[(h - 1 + L) % L];
-    let dx = curr.x - prev.x, dy = curr.y - prev.y;
-    // Point outward from center of grid so moving snake escapes outward when tapped!
-    const cx = (gridW - 1) / 2, cy = (gridH - 1) / 2;
-    if (Math.abs(curr.x - cx) >= Math.abs(curr.y - cy)) return { dx: curr.x >= cx ? 1 : -1, dy: 0 };
-    return { dx: 0, dy: curr.y >= cy ? 1 : -1 };
+    return { dx: Math.sign(curr.x - prev.x), dy: Math.sign(curr.y - prev.y) };
   }
 
   function isArrowFree(arrow) {
     if (arrow.isLoop) {
-      const cells = getLoopCells(arrow), head = cells[0], dir = getLoopExitDir(arrow);
+      const cells = getLoopCells(arrow), head = cells[0], dir = getLoopHeadDir(arrow);
       let rx = head.x + dir.dx, ry = head.y + dir.dy;
       while (rx >= 0 && rx < gridW && ry >= 0 && ry < gridH) {
         for (const o of arrows) {
@@ -225,9 +221,25 @@
       for (let i = a.len - 1; i >= 0; i--) {
         const c1 = a.loop[(baseIdx - i + L * 10) % L], c2 = a.loop[(baseIdx - i + 1 + L * 10) % L];
         const x = c1.x + (c2.x - c1.x) * frac, y = c1.y + (c2.y - c1.y) * frac;
-        pts.push({ x: m.startX + (x + 0.5) * m.cell + a.flyX, y: m.startY + (y + 0.5) * m.cell + a.flyY });
+        pts.push({ x: m.startX + (x + 0.5) * m.cell, y: m.startY + (y + 0.5) * m.cell });
       }
-      return pts;
+      const d = getLoopHeadDir(a), headPt = pts[pts.length - 1], exitDist = Math.max(m.width, m.height) * 1.4;
+      pts.push({ x: headPt.x + d.dx * exitDist, y: headPt.y + d.dy * exitDist });
+      const bodyLen = (a.len - 1) * m.cell, startDist = a.flyDist * m.cell, endDist = startDist + bodyLen;
+      if (startDist >= bodyLen + exitDist) return null;
+      const out = []; let acc = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p1 = pts[i], p2 = pts[i + 1], segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (segLen < 0.001) continue;
+        const segStart = acc, segEnd = acc + segLen;
+        if (segEnd >= startDist && segStart <= endDist) {
+          const t1 = Math.max(0, (startDist - segStart) / segLen), t2 = Math.min(1, (endDist - segStart) / segLen);
+          if (out.length === 0) out.push({ x: p1.x + (p2.x - p1.x) * t1, y: p1.y + (p2.y - p1.y) * t1 });
+          out.push({ x: p1.x + (p2.x - p1.x) * t2, y: p1.y + (p2.y - p1.y) * t2 });
+        }
+        acc = segEnd;
+      }
+      return out.length >= 2 ? out : null;
     }
     for (let k = a.cells.length - 1; k >= 0; k--) pts.push({ x: m.startX + (a.cells[k].x + 0.5) * m.cell, y: m.startY + (a.cells[k].y + 0.5) * m.cell });
     const headPt = pts[pts.length - 1], exitDist = Math.max(m.width, m.height) * 1.4;
@@ -267,7 +279,7 @@
     const alive = [];
     for (const a of arrows) {
       if (a.isLoop) {
-        if (a.flying) { a.flyX += a.flyDx * m.cell * 0.35; a.flyY += a.flyDy * m.cell * 0.35; if (Math.hypot(a.flyX, a.flyY) > Math.max(m.width, m.height)) continue; }
+        if (a.flying) a.flyDist += 0.32;
         else a.headPos = (a.headPos + a.speed) % a.loop.length;
       } else if (a.flying) a.snakeProg += 0.24;
 
@@ -287,7 +299,7 @@
 
       const tip = pts[pts.length - 1]; let prev = pts[pts.length - 2];
       for (let j = pts.length - 2; j >= 0; j--) { if (Math.hypot(tip.x - pts[j].x, tip.y - pts[j].y) > 2) { prev = pts[j]; break; } }
-      const ang = a.isLoop && !a.flying ? Math.atan2(getLoopExitDir(a).dy, getLoopExitDir(a).dx) : Math.atan2(tip.y - prev.y, tip.x - prev.x);
+      const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x);
       const hs = Math.max(7, m.cell * 0.28), hx = tip.x + Math.cos(ang) * (hs * 0.35), hy = tip.y + Math.sin(ang) * (hs * 0.35);
       ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
       ctx.beginPath(); ctx.moveTo(hs * 0.6, 0); ctx.lineTo(-hs * 0.6, -hs * 0.55); ctx.lineTo(-hs * 0.6, hs * 0.55); ctx.closePath(); ctx.fill();
@@ -311,7 +323,7 @@
     if (!tapped) return;
     if (eraserActive || isArrowFree(tapped)) {
       eraserActive = false; tapped.flying = true;
-      if (tapped.isLoop) { const d = getLoopExitDir(tapped); tapped.flyDx = d.dx; tapped.flyDy = d.dy; }
+      
       if (hintArrowId === tapped.id) hintArrowId = null;
       playTone('whoosh'); vibrate(20); updateHUD();
       if (arrows.filter(a => !a.flying).length === 0) {
