@@ -76,25 +76,17 @@
         const x1 = r, y1 = r, x2 = gridW - 1 - r, y2 = gridH - 1 - r;
         if (x2 - x1 < 2 || y2 - y1 < 2) break;
         const ring = [];
-    const steps = 64;
-    const cx = (gridW - 1) / 2, cy = (gridH - 1) / 2;
-    const rx = gridW * (0.44 - r * 0.045), ry = gridH * (0.45 - r * 0.045);
-    const f1 = 1 + (r % 2), f2 = 2 + ((r + lvl) % 2);
-    const phase = (lvl * 1.17 + r * 2.09);
-    const wobble = 0.22 + (r * 0.05);
-    for (let s = 0; s < steps; s++) {
-      const t = (s / steps) * Math.PI * 2;
-      const px = cx + Math.cos(t + phase) * rx * (1 - wobble * Math.sin(f2 * t + r));
-      const py = cy + Math.sin(t * f1 + phase * 0.7) * ry * (1 - wobble * Math.cos(f1 * t - r));
-      ring.push({ x: Math.max(-0.3, Math.min(gridW - 0.7, px)), y: Math.max(-0.3, Math.min(gridH - 0.7, py)) });
-    }
-    if (r % 2 === 1) ring.reverse();
-    loops.push(ring);
+        for (let x = x1; x <= x2; x++) ring.push({ x, y: y1 });
+        for (let y = y1 + 1; y <= y2; y++) ring.push({ x: x2, y });
+        for (let x = x2 - 1; x >= x1; x--) ring.push({ x, y: y2 });
+        for (let y = y2 - 1; y > y1; y--) ring.push({ x: x1, y });
+        if (r % 2 === 1) ring.reverse();
+        loops.push(ring);
       }
       const generated = []; let id = 1;
       loops.forEach((ring, rIdx) => {
         const len = Math.min(8, 4 + Math.floor(lvl / 6) + (rIdx === 0 ? 2 : 0));
-        const maxFit = Math.max(1, Math.floor(ring.length / (len + 2)));
+        const maxFit = Math.max(1, Math.floor(ring.length / (len + 1)));
         const count = Math.min(maxFit, 2 + Math.floor((lvl + rIdx) / 2));
         const step = Math.floor(ring.length / count);
         for (let c = 0; c < count; c++) {
@@ -118,8 +110,8 @@
     const occupied = Array.from({ length: gridH }, () => Array(gridW).fill(null)), generated = [], candidates = [];
     for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) if (validMask[y][x]) candidates.push({ x, y });
 
-    let attempts = 0, idCounter = 1, maxLen = Math.min(16, 4 + Math.floor(lvl / 2));
-    while (attempts < 7500) {
+    let attempts = 0, idCounter = 1, maxLen = Math.min(24, 5 + Math.floor(lvl / 2));
+    while (attempts < 25000) {
       attempts++;
       const start = candidates[Math.floor(rng() * candidates.length)];
       if (occupied[start.y][start.x] !== null) continue;
@@ -279,7 +271,7 @@
     ctx.translate(m.width / 2 + cam.x, m.height / 2 + cam.y); ctx.scale(cam.scale, cam.scale); ctx.translate(-m.width / 2, -m.height / 2);
 
     ctx.fillStyle = sk.dot;
-    if (gameMode !== 'moving') for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) {
+    for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) {
       if (!validMask[y][x]) continue;
       ctx.beginPath(); ctx.arc(m.startX + (x + 0.5) * m.cell, m.startY + (y + 0.5) * m.cell, Math.max(1.5, m.cell * 0.055), 0, Math.PI * 2); ctx.fill();
     }
@@ -373,7 +365,7 @@
   const homeModal = document.getElementById('homeModal');
   let page = 0;
   function renderHomeGrid() {
-    const unl = MAX_LEVELS,  s = page * 50 + 1, e = Math.min(MAX_LEVELS, s + 49), g = document.getElementById('lvlGrid');
+    const unl = MAX_LEVELS, s = page * 50 + 1, e = Math.min(MAX_LEVELS, s + 49), g = document.getElementById('lvlGrid');
     document.getElementById('pageLabel').textContent = `Levels ${s} - ${e} (Unlocked: ${unl})`;
     document.getElementById('btnMainPlay').innerHTML = `&#9654; PLAY LEVEL ${unl}`;
     document.getElementById('homeCoins').textContent = coins;
