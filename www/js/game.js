@@ -1,11 +1,17 @@
 (() => {
   const MAX_LEVELS = 2000;
   const DIRS = [{ name:'UP', dx:0, dy:-1 }, { name:'DOWN', dx:0, dy:1 }, { name:'LEFT', dx:-1, dy:0 }, { name:'RIGHT', dx:1, dy:0 }];
-  let unlockedLevel = parseInt(localStorage.getItem('ap_unlocked') || '1', 10);
-  let currentLevel = parseInt(localStorage.getItem('ap_current') || '1', 10);
+  let gameMode = localStorage.getItem('ap_mode') || 'classic'; // 'classic' or 'moving'
+  let unlocked = {
+    classic: parseInt(localStorage.getItem('ap_unl_classic') || '1', 10),
+    moving: parseInt(localStorage.getItem('ap_unl_moving') || '1', 10)
+  };
+  let currentLevel = unlocked[gameMode];
   let coins = parseInt(localStorage.getItem('ap_coins') || '0', 10);
   let activeSkin = localStorage.getItem('ap_skin') || 'classic';
   let ownedSkins = JSON.parse(localStorage.getItem('ap_owned_skins') || '["classic"]');
+  let ownedMaps = JSON.parse(localStorage.getItem('ap_owned_maps') || '["RECT"]');
+  let selectedMap = localStorage.getItem('ap_map') || 'AUTO';
   let soundOn = localStorage.getItem('ap_sound') !== '0';
   let vibOn = localStorage.getItem('ap_vib') !== '0';
 
@@ -16,10 +22,16 @@
   let floaters = [];
 
   const SKINS = [
-    { id:'classic', name:'Classic Navy (Light)', bg:'#ffffff', dot:'#cbd5e1', arrow:'#0a194e', cost:0 },
+    { id:'classic', name:'Classic Navy', bg:'#ffffff', dot:'#cbd5e1', arrow:'#0a194e', cost:0 },
     { id:'neon', name:'Cyber Dark Neon', bg:'#0f172a', dot:'#334155', arrow:'#38bdf8', cost:100 },
     { id:'emerald', name:'Mint Emerald', bg:'#ecfdf5', dot:'#a7f3d0', arrow:'#047857', cost:150 },
     { id:'royal', name:'Royal Gold Dark', bg:'#18181b', dot:'#3f3f46', arrow:'#facc15', cost:250 }
+  ];
+  const MAPS = [
+    { id:'AUTO', name:'Default Progressive Maps', cost:0 },
+    { id:'HEART', name:'Heart Shape Map', cost:150 },
+    { id:'DIAMOND', name:'Diamond Fortress Map', cost:200 },
+    { id:'CROSS', name:'Royal Cross Map', cost:300 }
   ];
   const getSkin = () => SKINS.find(s => s.id === activeSkin) || SKINS[0];
   const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d'), wrap = document.getElementById('boardWrap');
@@ -37,67 +49,86 @@
     } catch (e) {}
   }
   const vibrate = (ms) => { if (vibOn && navigator.vibrate) navigator.vibrate(ms); };
-
-  function mulberry32(a) {
-    return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  }
-
-  // 99% Brain-Hard Progressive Difficulty Scaling
-  function getLevelConfig(lvl) {
-    if (lvl === 1) return { w: 6, h: 7, minLen: 3, maxLen: 6, shape: 'RECT', diff: 'Hard', multiColor: false };
-    if (lvl <= 5) return { w: 7, h: 8, minLen: 3, maxLen: 8, shape: 'RECT', diff: 'Hard', multiColor: lvl === 5 };
-    if (lvl <= 25) return { w: 9, h: 10, minLen: 4, maxLen: 10, shape: lvl % 4 === 0 ? 'DIAMOND' : 'RECT', diff: 'Expert', multiColor: lvl % 6 === 0 };
-    if (lvl <= 100) return { w: 10, h: 12, minLen: 4, maxLen: 13, shape: ['RECT', 'HEART', 'FRAME', 'CROSS'][lvl % 4], diff: 'Master', multiColor: lvl % 5 === 0 };
-    return { w: 12, h: 14, minLen: 5, maxLen: 16, shape: ['RECT', 'HEART', 'DIAMOND', 'FRAME', 'CROSS'][lvl % 5], diff: 'IQ 99%', multiColor: lvl % 4 === 0 };
-  }
+  function mulberry32(a) { return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
   function buildShapeMask(w, h, shape) {
     const mask = Array.from({ length: h }, () => Array(w).fill(true)), cx = (w - 1) / 2, cy = (h - 1) / 2;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (shape === 'DIAMOND') mask[y][x] = (Math.abs(x - cx) / (w / 2) + Math.abs(y - cy) / (h / 2)) <= 1.05;
       else if (shape === 'CROSS') mask[y][x] = (Math.abs(x - cx) <= w * 0.24) || (Math.abs(y - cy) <= h * 0.24);
-      else if (shape === 'FRAME') mask[y][x] = !(Math.abs(x - cx) < w * 0.22 && Math.abs(y - cy) < h * 0.22);
       else if (shape === 'HEART') { const nx = (x - cx) / (w * 0.48), ny = -(y - cy) / (h * 0.45) + 0.15; mask[y][x] = (Math.pow(nx * nx + ny * ny - 1, 3) - nx * nx * Math.pow(ny, 3)) <= 0.12; }
     }
     return mask;
   }
 
-  // Ultra-Dense Zigzag & Interlocking Reverse-Solvable Generator
   function generateLevel(lvl) {
-    const cfg = getLevelConfig(lvl); gridW = cfg.w; gridH = cfg.h; validMask = buildShapeMask(gridW, gridH, cfg.shape);
-    const rng = mulberry32(lvl * 9973 + 4219), occupied = Array.from({ length: gridH }, () => Array(gridW).fill(null)), generated = [];
-    const palette = ['#0a194e', '#e11d48', '#d97706', '#059669', '#2563eb'], candidates = [];
+    const rng = mulberry32(lvl * 9973 + (gameMode === 'moving' ? 8888 : 4219));
+    const palette = ['#0a194e', '#e11d48', '#d97706', '#059669', '#2563eb'];
+
+    if (gameMode === 'moving') {
+      // MOVING ARROWS MODE: Snakes slither continuously around closed loops on the map!
+      gridW = lvl <= 10 ? 7 : lvl <= 50 ? 9 : 11;
+      gridH = lvl <= 10 ? 8 : lvl <= 50 ? 10 : 12;
+      validMask = buildShapeMask(gridW, gridH, selectedMap !== 'AUTO' ? selectedMap : 'RECT');
+      const loops = [];
+      const maxRings = Math.min(Math.floor(gridW / 2), 2 + Math.floor(lvl / 8));
+      for (let r = 0; r < maxRings; r++) {
+        const x1 = r, y1 = r, x2 = gridW - 1 - r, y2 = gridH - 1 - r;
+        if (x2 - x1 < 2 || y2 - y1 < 2) break;
+        const ring = [];
+        for (let x = x1; x <= x2; x++) ring.push({ x, y: y1 });
+        for (let y = y1 + 1; y <= y2; y++) ring.push({ x: x2, y });
+        for (let x = x2 - 1; x >= x1; x--) ring.push({ x, y: y2 });
+        for (let y = y2 - 1; y > y1; y--) ring.push({ x: x1, y });
+        if (r % 2 === 1) ring.reverse();
+        loops.push(ring);
+      }
+      const generated = []; let id = 1;
+      loops.forEach((ring, rIdx) => {
+        const count = Math.min(3, 1 + Math.floor((lvl + rIdx) / 4));
+        const len = Math.min(5, 3 + Math.floor(lvl / 15));
+        const step = Math.floor(ring.length / count);
+        for (let c = 0; c < count; c++) {
+          if (step <= len + 1 && c > 0) continue;
+          generated.push({
+            id: id++, isLoop: true, loop: ring, headPos: (c * step) % ring.length,
+            len, speed: 0.045 + Math.min(0.05, lvl * 0.0005),
+            color: palette[id % palette.length], flying: false, flyX: 0, flyY: 0, flyDx: 0, flyDy: 0, shake: 0
+          });
+        }
+      });
+      arrows = generated;
+      document.getElementById('diffBadge').textContent = 'Moving';
+      return;
+    }
+
+    // CLASSIC MODE (99% Brain-Hard Zigzag Reverse-Solvable Maze)
+    gridW = lvl === 1 ? 6 : lvl <= 10 ? 8 : lvl <= 50 ? 10 : 12;
+    gridH = lvl === 1 ? 7 : lvl <= 10 ? 9 : lvl <= 50 ? 11 : 14;
+    const autoShape = lvl % 5 === 0 ? 'DIAMOND' : lvl % 7 === 0 ? 'HEART' : 'RECT';
+    validMask = buildShapeMask(gridW, gridH, selectedMap !== 'AUTO' ? selectedMap : autoShape);
+    const occupied = Array.from({ length: gridH }, () => Array(gridW).fill(null)), generated = [], candidates = [];
     for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) if (validMask[y][x]) candidates.push({ x, y });
 
-    let attempts = 0, idCounter = 1;
+    let attempts = 0, idCounter = 1, maxLen = Math.min(15, 5 + Math.floor(lvl / 3));
     while (attempts < 3500) {
       attempts++;
       const start = candidates[Math.floor(rng() * candidates.length)];
       if (occupied[start.y][start.x] !== null) continue;
-
-      // Prefer directions that look clear now, prioritizing inward/tricky exit rays
       let chosenDir = null;
-      const shuffledDirs = [...DIRS].sort(() => rng() - 0.5);
-      for (const d of shuffledDirs) {
-        let rx = start.x + d.dx, ry = start.y + d.dy, clear = true, rayDist = 0;
-        while (rx >= 0 && rx < gridW && ry >= 0 && ry < gridH) {
-          if (occupied[ry][rx] !== null) { clear = false; break; }
-          rx += d.dx; ry += d.dy; rayDist++;
-        }
-        if (clear && (rayDist >= 1 || rng() < 0.35)) { chosenDir = d; break; }
+      for (const d of [...DIRS].sort(() => rng() - 0.5)) {
+        let rx = start.x + d.dx, ry = start.y + d.dy, clear = true;
+        while (rx >= 0 && rx < gridW && ry >= 0 && ry < gridH) { if (occupied[ry][rx] !== null) { clear = false; break; } rx += d.dx; ry += d.dy; }
+        if (clear) { chosenDir = d; break; }
       }
       if (!chosenDir) continue;
-
-      const targetLen = cfg.minLen + Math.floor(rng() * (cfg.maxLen - cfg.minLen + 1));
-      const cells = [{ x: start.x, y: start.y }], tempSet = new Set([`${start.x},${start.y}`]);
+      const targetLen = 3 + Math.floor(rng() * (maxLen - 2)), cells = [{ x: start.x, y: start.y }], tempSet = new Set([`${start.x},${start.y}`]);
       let bx = start.x - chosenDir.dx, by = start.y - chosenDir.dy;
       if (bx < 0 || bx >= gridW || by < 0 || by >= gridH || !validMask[by][bx] || occupied[by][bx] !== null) continue;
       cells.push({ x: bx, y: by }); tempSet.add(`${bx},${by}`);
-
       let lastDir = { dx: -chosenDir.dx, dy: -chosenDir.dy };
       while (cells.length < targetLen) {
         const tail = cells[cells.length - 1];
-        // Bias 75% toward turning (L/U/spiral bends) to create heavy brain-twisting tangles!
         const turns = DIRS.filter(nd => !(nd.dx === lastDir.dx && nd.dy === lastDir.dy) && !(nd.dx === -lastDir.dx && nd.dy === -lastDir.dy)).sort(() => rng() - 0.5);
         const ordered = rng() < 0.75 ? [...turns, lastDir] : [lastDir, ...turns];
         let grew = false;
@@ -109,14 +140,43 @@
         }
         if (!grew) break;
       }
-
       const id = idCounter++;
       for (const c of cells) occupied[c.y][c.x] = id;
-      generated.push({ id, cells, dir: chosenDir, color: cfg.multiColor ? palette[id % palette.length] : '#0a194e', flying: false, snakeProg: 0, shake: 0 });
+      generated.push({ id, isLoop: false, cells, dir: chosenDir, color: lvl % 4 === 0 ? palette[id % palette.length] : '#0a194e', flying: false, snakeProg: 0, shake: 0 });
     }
-    arrows = generated; document.getElementById('diffBadge').textContent = cfg.diff;
+    arrows = generated;
+    document.getElementById('diffBadge').textContent = lvl > 20 ? 'IQ 99%' : 'Hard';
   }
+  function getLoopCells(a) {
+    const out = [], L = a.loop.length, h = Math.floor(a.headPos);
+    for (let i = 0; i < a.len; i++) out.push(a.loop[(h - i + L * 10) % L]);
+    return out;
+  }
+
+  function getLoopExitDir(a) {
+    const L = a.loop.length, h = Math.floor(a.headPos);
+    const curr = a.loop[h % L], prev = a.loop[(h - 1 + L) % L];
+    let dx = curr.x - prev.x, dy = curr.y - prev.y;
+    // Point outward from center of grid so moving snake escapes outward when tapped!
+    const cx = (gridW - 1) / 2, cy = (gridH - 1) / 2;
+    if (Math.abs(curr.x - cx) >= Math.abs(curr.y - cy)) return { dx: curr.x >= cx ? 1 : -1, dy: 0 };
+    return { dx: 0, dy: curr.y >= cy ? 1 : -1 };
+  }
+
   function isArrowFree(arrow) {
+    if (arrow.isLoop) {
+      const cells = getLoopCells(arrow), head = cells[0], dir = getLoopExitDir(arrow);
+      let rx = head.x + dir.dx, ry = head.y + dir.dy;
+      while (rx >= 0 && rx < gridW && ry >= 0 && ry < gridH) {
+        for (const o of arrows) {
+          if (o.id === arrow.id || o.flying) continue;
+          const oCells = o.isLoop ? getLoopCells(o) : o.cells;
+          if (oCells.some(c => c.x === rx && c.y === ry)) return false;
+        }
+        rx += dir.dx; ry += dir.dy;
+      }
+      return true;
+    }
     const head = arrow.cells[0]; let rx = head.x + arrow.dir.dx, ry = head.y + arrow.dir.dy;
     while (rx >= 0 && rx < gridW && ry >= 0 && ry < gridH) {
       for (const o of arrows) { if (o.id !== arrow.id && !o.flying && o.cells.some(c => c.x === rx && c.y === ry)) return false; }
@@ -126,18 +186,21 @@
   }
 
   function loadLevel(lvl) {
-    currentLevel = Math.max(1, Math.min(MAX_LEVELS, lvl)); localStorage.setItem('ap_current', currentLevel);
+    currentLevel = Math.max(1, Math.min(MAX_LEVELS, lvl));
     lives = 3; boosters = { hint: 1, eraser: 1, scale: 1 }; hintArrowId = null; eraserActive = false; scaleActive = false; levelWon = false; cam = { scale: 1, x: 0, y: 0 };
     generateLevel(currentLevel); updateHUD();
   }
 
   function updateHUD() {
-    document.getElementById('levelTitle').innerHTML = `Level ${currentLevel} <span style="font-size:13px;color:#007aff;">&#9662;</span>`;
+    const tag = gameMode === 'moving' ? '🐍' : '🧩';
+    document.getElementById('levelTitle').innerHTML = `${tag} Level ${currentLevel}`;
     document.getElementById('arrowCount').textContent = arrows.filter(a => !a.flying).length;
-    const cc = document.getElementById('coinCount'); if (cc) cc.textContent = coins;
+    document.getElementById('coinCount').textContent = coins;
+    const hc = document.getElementById('homeCoins'); if (hc) hc.textContent = coins;
+    const mp = document.getElementById('btnMainPlay'); if (mp) mp.innerHTML = `&#9654; PLAY LEVEL ${unlocked[gameMode]}`;
     document.querySelectorAll('#heartsBox .heart').forEach((el, i) => el.classList.toggle('lost', i >= lives));
     [['badgeHint', boosters.hint], ['badgeEraser', boosters.eraser], ['badgeScale', boosters.scale]].forEach(([id, v]) => {
-      const el = document.getElementById(id); el.textContent = v > 0 ? v : 'Ad'; el.classList.toggle('ad', v === 0);
+      const el = document.getElementById(id); el.textContent = v > 0 ? v : 'Ad';
     });
     document.getElementById('btnEraser').classList.toggle('active', eraserActive);
     document.getElementById('btnScale').classList.toggle('active', scaleActive);
@@ -156,6 +219,15 @@
 
   function getSnakePoints(a, m) {
     const pts = [];
+    if (a.isLoop) {
+      const L = a.loop.length, h = a.headPos, baseIdx = Math.floor(h), frac = h - baseIdx;
+      for (let i = a.len - 1; i >= 0; i--) {
+        const c1 = a.loop[(baseIdx - i + L * 10) % L], c2 = a.loop[(baseIdx - i + 1 + L * 10) % L];
+        const x = c1.x + (c2.x - c1.x) * frac, y = c1.y + (c2.y - c1.y) * frac;
+        pts.push({ x: m.startX + (x + 0.5) * m.cell + a.flyX, y: m.startY + (y + 0.5) * m.cell + a.flyY });
+      }
+      return pts;
+    }
     for (let k = a.cells.length - 1; k >= 0; k--) pts.push({ x: m.startX + (a.cells[k].x + 0.5) * m.cell, y: m.startY + (a.cells[k].y + 0.5) * m.cell });
     const headPt = pts[pts.length - 1], exitDist = Math.max(m.width, m.height) * 1.4;
     pts.push({ x: headPt.x + a.dir.dx * exitDist, y: headPt.y + a.dir.dy * exitDist });
@@ -180,8 +252,7 @@
     const dpr = window.devicePixelRatio || 1, r = wrap.getBoundingClientRect();
     if (canvas.width !== Math.floor(r.width * dpr) || canvas.height !== Math.floor(r.height * dpr)) { canvas.width = Math.floor(r.width * dpr); canvas.height = Math.floor(r.height * dpr); }
     ctx.save(); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, r.width, r.height);
-    const m = getMetrics(), sk = getSkin();
-    document.body.style.background = sk.bg;
+    const m = getMetrics(), sk = getSkin(); document.body.style.background = sk.bg;
 
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, m.width, m.height); ctx.clip();
     ctx.translate(m.width / 2 + cam.x, m.height / 2 + cam.y); ctx.scale(cam.scale, cam.scale); ctx.translate(-m.width / 2, -m.height / 2);
@@ -192,20 +263,13 @@
       ctx.beginPath(); ctx.arc(m.startX + (x + 0.5) * m.cell, m.startY + (y + 0.5) * m.cell, Math.max(1.5, m.cell * 0.055), 0, Math.PI * 2); ctx.fill();
     }
 
-    if (scaleActive) {
-      ctx.save(); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
-      for (const a of arrows) {
-        if (a.flying) continue;
-        const h = a.cells[0], hx = m.startX + (h.x + 0.5) * m.cell, hy = m.startY + (h.y + 0.5) * m.cell;
-        ctx.strokeStyle = isArrowFree(a) ? 'rgba(52,199,89,0.65)' : 'rgba(255,59,48,0.4)';
-        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + a.dir.dx * m.cell * 16, hy + a.dir.dy * m.cell * 16); ctx.stroke();
-      }
-      ctx.restore();
-    }
-
     const alive = [];
     for (const a of arrows) {
-      if (a.flying) a.snakeProg += 0.24;
+      if (a.isLoop) {
+        if (a.flying) { a.flyX += a.flyDx * m.cell * 0.35; a.flyY += a.flyDy * m.cell * 0.35; if (Math.hypot(a.flyX, a.flyY) > Math.max(m.width, m.height)) continue; }
+        else a.headPos = (a.headPos + a.speed) % a.loop.length;
+      } else if (a.flying) a.snakeProg += 0.24;
+
       const pts = getSnakePoints(a, m);
       if (!pts) continue;
       alive.push(a);
@@ -216,16 +280,14 @@
       const col = isHint ? '#10b981' : (a.shake > 0.5 ? '#ff3b30' : baseCol);
       ctx.save(); ctx.translate(shakeX, 0);
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(2.6, m.cell * 0.13); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      if (isHint) { ctx.shadowColor = 'rgba(16,185,129,0.6)'; ctx.shadowBlur = 10; }
-
       ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
       for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
       ctx.stroke();
 
       const tip = pts[pts.length - 1]; let prev = pts[pts.length - 2];
       for (let j = pts.length - 2; j >= 0; j--) { if (Math.hypot(tip.x - pts[j].x, tip.y - pts[j].y) > 2) { prev = pts[j]; break; } }
-      const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x), hs = Math.max(7, m.cell * 0.28);
-      const hx = tip.x + Math.cos(ang) * (hs * 0.35), hy = tip.y + Math.sin(ang) * (hs * 0.35);
+      const ang = a.isLoop && !a.flying ? Math.atan2(getLoopExitDir(a).dy, getLoopExitDir(a).dx) : Math.atan2(tip.y - prev.y, tip.x - prev.x);
+      const hs = Math.max(7, m.cell * 0.28), hx = tip.x + Math.cos(ang) * (hs * 0.35), hy = tip.y + Math.sin(ang) * (hs * 0.35);
       ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
       ctx.beginPath(); ctx.moveTo(hs * 0.6, 0); ctx.lineTo(-hs * 0.6, -hs * 0.55); ctx.lineTo(-hs * 0.6, hs * 0.55); ctx.closePath(); ctx.fill();
       ctx.restore(); ctx.restore();
@@ -241,19 +303,24 @@
     ctx.restore(); requestAnimationFrame(render);
   }
   function handleTap(cx, cy) {
-    if (levelWon) return;
+    if (levelWon || !document.getElementById('homeModal').classList.contains('hidden')) return;
     const r = wrap.getBoundingClientRect(), { gx, gy } = screenToGrid(cx - r.left, cy - r.top);
     if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) return;
-    const tapped = arrows.find(a => !a.flying && a.cells.some(c => c.x === gx && c.y === gy));
+    const tapped = arrows.find(a => !a.flying && (a.isLoop ? getLoopCells(a) : a.cells).some(c => c.x === gx && c.y === gy));
     if (!tapped) return;
     if (eraserActive || isArrowFree(tapped)) {
-      eraserActive = false; tapped.flying = true; if (hintArrowId === tapped.id) hintArrowId = null;
+      eraserActive = false; tapped.flying = true;
+      if (tapped.isLoop) { const d = getLoopExitDir(tapped); tapped.flyDx = d.dx; tapped.flyDy = d.dy; }
+      if (hintArrowId === tapped.id) hintArrowId = null;
       playTone('whoosh'); vibrate(20); updateHUD();
       if (arrows.filter(a => !a.flying).length === 0) {
         levelWon = true;
         setTimeout(() => {
           playTone('win');
-          if (currentLevel >= unlockedLevel && unlockedLevel < MAX_LEVELS) { unlockedLevel = currentLevel + 1; localStorage.setItem('ap_unlocked', unlockedLevel); }
+          if (currentLevel >= unlocked[gameMode] && unlocked[gameMode] < MAX_LEVELS) {
+            unlocked[gameMode] = currentLevel + 1;
+            localStorage.setItem('ap_unl_' + gameMode, unlocked[gameMode]);
+          }
           document.getElementById('winTitle').textContent = `Level ${currentLevel} Completed!`;
           document.getElementById('winModal').classList.remove('hidden');
         }, 420);
@@ -265,111 +332,90 @@
     }
   }
 
-  wrap.addEventListener('pointerdown', (e) => {
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 1) { downPos = { x: e.clientX, y: e.clientY }; dragMoved = false; }
-    else if (pointers.size === 2) { const p = Array.from(pointers.values()); lastPinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); }
-  });
-  wrap.addEventListener('pointermove', (e) => {
-    if (!pointers.has(e.pointerId)) return;
-    const prev = pointers.get(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 1) {
-      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) dragMoved = true;
-      if (dragMoved && cam.scale > 1.02) { cam.x += e.clientX - prev.x; cam.y += e.clientY - prev.y; }
-    } else if (pointers.size === 2) {
-      dragMoved = true; const p = Array.from(pointers.values()), dist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
-      if (lastPinchDist) cam.scale = Math.max(0.85, Math.min(3.2, cam.scale * (dist / lastPinchDist)));
-      lastPinchDist = dist;
-    }
-  });
-  wrap.addEventListener('pointerup', (e) => {
-    pointers.delete(e.pointerId); if (pointers.size < 2) lastPinchDist = null;
-    if (pointers.size === 0 && !dragMoved) handleTap(e.clientX, e.clientY);
-  });
-  wrap.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastPinchDist = null; });
+  wrap.addEventListener('pointerdown', (e) => { pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pointers.size === 1) { downPos = { x: e.clientX, y: e.clientY }; dragMoved = false; } else if (pointers.size === 2) { const p = Array.from(pointers.values()); lastPinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); } });
+  wrap.addEventListener('pointermove', (e) => { if (!pointers.has(e.pointerId)) return; const prev = pointers.get(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pointers.size === 1) { if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) dragMoved = true; if (dragMoved && cam.scale > 1.02) { cam.x += e.clientX - prev.x; cam.y += e.clientY - prev.y; } } else if (pointers.size === 2) { dragMoved = true; const p = Array.from(pointers.values()), dist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); if (lastPinchDist) cam.scale = Math.max(0.85, Math.min(3.2, cam.scale * (dist / lastPinchDist))); lastPinchDist = dist; } });
+  wrap.addEventListener('pointerup', (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastPinchDist = null; if (pointers.size === 0 && !dragMoved) handleTap(e.clientX, e.clientY); });
 
   const runHint = () => { const f = arrows.find(a => !a.flying && isArrowFree(a)); if (f) { hintArrowId = f.id; playTone('whoosh'); updateHUD(); } };
   document.getElementById('btnHint').onclick = () => boosters.hint > 0 ? (boosters.hint--, runHint()) : window.AdManager.showRewarded(runHint);
-  document.getElementById('btnEraser').onclick = () => {
-    if (eraserActive) { eraserActive = false; updateHUD(); return; }
-    boosters.eraser > 0 ? (boosters.eraser--, eraserActive = true, updateHUD()) : window.AdManager.showRewarded(() => { eraserActive = true; updateHUD(); });
-  };
+  document.getElementById('btnEraser').onclick = () => { if (eraserActive) { eraserActive = false; updateHUD(); return; } boosters.eraser > 0 ? (boosters.eraser--, eraserActive = true, updateHUD()) : window.AdManager.showRewarded(() => { eraserActive = true; updateHUD(); }); };
   document.getElementById('cancelEraser').onclick = () => { eraserActive = false; updateHUD(); };
-  document.getElementById('btnScale').onclick = () => {
-    if (scaleActive) { scaleActive = false; updateHUD(); return; }
-    boosters.scale > 0 ? (boosters.scale--, scaleActive = true, updateHUD()) : window.AdManager.showRewarded(() => { scaleActive = true; updateHUD(); });
-  };
+  document.getElementById('btnScale').onclick = () => { if (scaleActive) { scaleActive = false; updateHUD(); return; } boosters.scale > 0 ? (boosters.scale--, scaleActive = true, updateHUD()) : window.AdManager.showRewarded(() => { scaleActive = true; updateHUD(); }); };
 
-  const finishWin = (reward) => {
-    coins += reward; localStorage.setItem('ap_coins', coins);
-    document.getElementById('winModal').classList.add('hidden');
-    if (++levelsClearedSession % 3 === 0) window.AdManager.showInterstitial();
-    loadLevel(currentLevel + 1);
-  };
+  const finishWin = (rew) => { coins += rew; localStorage.setItem('ap_coins', coins); document.getElementById('winModal').classList.add('hidden'); if (++levelsClearedSession % 3 === 0) window.AdManager.showInterstitial(); loadLevel(currentLevel + 1); };
   document.getElementById('btnNextLevel').onclick = () => finishWin(25);
   document.getElementById('btnDoubleAd').onclick = () => window.AdManager.showRewarded(() => finishWin(50));
   document.getElementById('btnReviveAd').onclick = () => window.AdManager.showRewarded(() => { document.getElementById('loseModal').classList.add('hidden'); lives = 3; updateHUD(); });
   document.getElementById('btnRestartLevel').onclick = () => { document.getElementById('loseModal').classList.add('hidden'); loadLevel(currentLevel); };
 
-  const optModal = document.getElementById('optionsModal'), infoModal = document.getElementById('infoModal'), lvlModal = document.getElementById('levelsModal'), shopModal = document.getElementById('shopModal');
-  document.getElementById('btnOptions').onclick = () => optModal.classList.remove('hidden');
-  document.getElementById('closeOptions').onclick = () => optModal.classList.add('hidden');
-  document.getElementById('optSound').checked = soundOn;
-  document.getElementById('optSound').onchange = (e) => { soundOn = e.target.checked; localStorage.setItem('ap_sound', soundOn ? '1' : '0'); };
-  document.getElementById('optVib').checked = vibOn;
-  document.getElementById('optVib').onchange = (e) => { vibOn = e.target.checked; localStorage.setItem('ap_vib', vibOn ? '1' : '0'); };
-  document.getElementById('restartFromMenu').onclick = () => { optModal.classList.add('hidden'); loadLevel(currentLevel); };
-
-  const showInfo = (t, h) => { document.getElementById('infoTitle').textContent = t; document.getElementById('infoBody').innerHTML = h; infoModal.classList.remove('hidden'); };
-  document.getElementById('backInfo').onclick = () => infoModal.classList.add('hidden');
-  document.getElementById('openHelp').onclick = () => showInfo('Help & FAQ', '<div class="group" style="padding:16px;line-height:1.6;font-size:14px;"><b>How do I play?</b><p style="color:#4b5563;margin:6px 0 12px;">Tap arrows with a clear path forward. Clear all arrows to win!</p><b>Boosters:</b><p style="color:#4b5563;margin:6px 0 12px;">Hint highlights a free arrow. Eraser removes any arrow you tap. Scale shows path lines. 1 free use per level, then watch a short ad.</p><b>Zoom:</b><p style="color:#4b5563;margin-top:6px;">Pinch with 2 fingers to zoom in on large levels.</p></div>');
-  document.getElementById('openAbout').onclick = () => showInfo('About Game', '<div class="group" style="padding:20px;text-align:center;"><img src="icon.png" style="width:72px;height:72px;border-radius:16px;border:1px solid #e5e7eb;margin-bottom:10px;"/><h3>Arrow Puzzle: Tap Escape</h3><p style="color:#6b7280;font-size:13px;margin-top:4px;">Version 1.0.0</p><p style="color:#6b7280;font-size:12px;margin-top:8px;">&copy; 2026 THE LAST SOVEREIGN STUDIO</p></div>');
-  document.getElementById('openPrivacy').onclick = () => showInfo('Privacy & Ads', '<div class="group" style="padding:16px;line-height:1.6;font-size:14px;color:#4b5563;"><p>Progress is saved locally on your device. Google AdMob serves banner, interstitial, and optional rewarded ads.</p></div>');
-
+  // Home Screen & Mode Switch + Level Grid
+  const homeModal = document.getElementById('homeModal');
   let page = 0;
-  function renderGrid() {
-    const s = page * 50 + 1, e = Math.min(MAX_LEVELS, s + 49), g = document.getElementById('lvlGrid');
-    document.getElementById('pageLabel').textContent = `Levels ${s} - ${e} (Unlocked: ${unlockedLevel})`; g.innerHTML = '';
+  function renderHomeGrid() {
+    const unl = unlocked[gameMode], s = page * 50 + 1, e = Math.min(MAX_LEVELS, s + 49), g = document.getElementById('lvlGrid');
+    document.getElementById('pageLabel').textContent = `Levels ${s} - ${e} (Unlocked: ${unl})`;
+    document.getElementById('btnMainPlay').innerHTML = `&#9654; PLAY LEVEL ${unl}`;
+    document.getElementById('homeCoins').textContent = coins;
+    document.getElementById('tabClassic').classList.toggle('active', gameMode === 'classic');
+    document.getElementById('tabMoving').classList.toggle('active', gameMode === 'moving');
+    g.innerHTML = '';
     for (let i = s; i <= e; i++) {
-      const d = document.createElement('div'); d.className = 'lvl-cell' + (i === currentLevel ? ' curr' : i < unlockedLevel ? ' done' : i > unlockedLevel ? ' locked' : ''); d.textContent = i;
-      if (i <= unlockedLevel) d.onclick = () => { lvlModal.classList.add('hidden'); loadLevel(i); };
+      const d = document.createElement('div'); d.className = 'lvl-cell' + (i === unl ? ' curr' : i < unl ? ' done' : ' locked'); d.textContent = i;
+      if (i <= unl) d.onclick = () => { homeModal.classList.add('hidden'); loadLevel(i); };
       g.appendChild(d);
     }
   }
-  const openLevelMap = () => { page = Math.floor((currentLevel - 1) / 50); renderGrid(); lvlModal.classList.remove('hidden'); };
-  document.getElementById('btnLevels').onclick = openLevelMap;
-  document.getElementById('levelTitle').onclick = openLevelMap;
-  document.getElementById('closeLevels').onclick = () => lvlModal.classList.add('hidden');
-  document.getElementById('prevPage').onclick = () => { if (page > 0) { page--; renderGrid(); } };
-  document.getElementById('nextPage').onclick = () => { if ((page + 1) * 50 < MAX_LEVELS) { page++; renderGrid(); } };
+  const openHome = () => { page = Math.floor((unlocked[gameMode] - 1) / 50); renderHomeGrid(); homeModal.classList.remove('hidden'); };
+  document.getElementById('btnHome').onclick = openHome;
+  document.getElementById('levelTitle').onclick = openHome;
+  document.getElementById('btnMainPlay').onclick = () => { homeModal.classList.add('hidden'); loadLevel(unlocked[gameMode]); };
+  document.getElementById('tabClassic').onclick = () => { gameMode = 'classic'; localStorage.setItem('ap_mode', 'classic'); openHome(); };
+  document.getElementById('tabMoving').onclick = () => { gameMode = 'moving'; localStorage.setItem('ap_mode', 'moving'); openHome(); };
+  document.getElementById('prevPage').onclick = () => { if (page > 0) { page--; renderHomeGrid(); } };
+  document.getElementById('nextPage').onclick = () => { if ((page + 1) * 50 < MAX_LEVELS) { page++; renderHomeGrid(); } };
 
+  // Shop (Skins + Special Maps purchased with Coins)
+  const shopModal = document.getElementById('shopModal');
   function renderShop() {
-    const list = document.getElementById('skinList'); list.innerHTML = '';
+    const box = document.getElementById('shopContent');
+    let h = '<div style="font-weight:800;margin-bottom:8px;">Arrow Themes &amp; Skins</div><div class="group">';
     SKINS.forEach(s => {
-      const owned = ownedSkins.includes(s.id), active = activeSkin === s.id;
-      const row = document.createElement('div'); row.className = 'row';
-      row.innerHTML = `<div class="row-left"><div class="row-ico" style="background:${s.bg};border:1px solid #cbd5e1;color:${s.arrow};">&#10148;</div><div><b>${s.name}</b><div style="font-size:12px;color:#6b7280;">${active ? 'Equipped' : owned ? 'Owned' : s.cost + ' Coins or Free Ad'}</div></div></div>` +
-        (active ? '<span style="color:#34c759;font-weight:700;">Active</span>' : owned ? '<button class="pill" style="border:none;background:#007aff;color:#fff;">Use</button>' : `<div style="display:flex;gap:6px;"><button class="pill buy-c" style="border:none;">${s.cost} &#129689;</button><button class="pill buy-a" style="border:none;background:#f59e0b;color:#fff;">&#9654; Ad</button></div>`);
-      if (!active && owned) row.querySelector('button').onclick = () => { activeSkin = s.id; localStorage.setItem('ap_skin', activeSkin); renderShop(); };
-      if (!owned) {
-        row.querySelector('.buy-c').onclick = () => { if (coins >= s.cost) { coins -= s.cost; ownedSkins.push(s.id); activeSkin = s.id; localStorage.setItem('ap_coins', coins); localStorage.setItem('ap_owned_skins', JSON.stringify(ownedSkins)); localStorage.setItem('ap_skin', activeSkin); updateHUD(); renderShop(); } else alert('Not enough coins!'); };
-
-        row.querySelector('.buy-a').onclick = () => window.AdManager.showRewarded(() => { ownedSkins.push(s.id); activeSkin = s.id; localStorage.setItem('ap_owned_skins', JSON.stringify(ownedSkins)); localStorage.setItem('ap_skin', activeSkin); renderShop(); });
-      }
-      list.appendChild(row);
+      const owned = ownedSkins.includes(s.id), act = activeSkin === s.id;
+      h += `<div class="row"><div class="row-left"><div class="row-ico" style="background:${s.bg};border:1px solid #cbd5e1;color:${s.arrow};">&#10148;</div><div><b>${s.name}</b><div style="font-size:12px;color:#6b7280;">${act ? 'Equipped' : owned ? 'Owned' : s.cost + ' Coins'}</div></div></div>` +
+        (act ? '<span style="color:#34c759;font-weight:700;">Active</span>' : owned ? `<button class="pill use-s" data-id="${s.id}" style="border:none;background:#007aff;color:#fff;">Use</button>` : `<button class="pill buy-s" data-id="${s.id}" data-cost="${s.cost}" style="border:none;background:#f59e0b;color:#fff;">${s.cost} &#129689;</button>`) + '</div>';
     });
+    h += '</div><div style="font-weight:800;margin-bottom:8px;">Special Board Maps</div><div class="group">';
+    MAPS.forEach(m => {
+      const owned = m.cost === 0 || ownedMaps.includes(m.id), act = selectedMap === m.id;
+      h += `<div class="row"><div class="row-left"><div class="row-ico" style="background:#0a194e;">&#128506;</div><div><b>${m.name}</b><div style="font-size:12px;color:#6b7280;">${act ? 'Equipped' : owned ? 'Owned' : m.cost + ' Coins'}</div></div></div>` +
+        (act ? '<span style="color:#34c759;font-weight:700;">Active</span>' : owned ? `<button class="pill use-m" data-id="${m.id}" style="border:none;background:#007aff;color:#fff;">Use</button>` : `<button class="pill buy-m" data-id="${m.id}" data-cost="${m.cost}" style="border:none;background:#f59e0b;color:#fff;">${m.cost} &#129689;</button>`) + '</div>';
+    });
+    box.innerHTML = h + '</div>';
+    box.querySelectorAll('.use-s').forEach(b => b.onclick = () => { activeSkin = b.dataset.id; localStorage.setItem('ap_skin', activeSkin); renderShop(); });
+    box.querySelectorAll('.buy-s').forEach(b => b.onclick = () => { const c = +b.dataset.cost; if (coins >= c) { coins -= c; ownedSkins.push(b.dataset.id); activeSkin = b.dataset.id; localStorage.setItem('ap_coins', coins); localStorage.setItem('ap_owned_skins', JSON.stringify(ownedSkins)); localStorage.setItem('ap_skin', activeSkin); updateHUD(); renderShop(); } else alert('Play levels to earn more coins!'); });
+    box.querySelectorAll('.use-m').forEach(b => b.onclick = () => { selectedMap = b.dataset.id; localStorage.setItem('ap_map', selectedMap); loadLevel(currentLevel); renderShop(); });
+    box.querySelectorAll('.buy-m').forEach(b => b.onclick = () => { const c = +b.dataset.cost; if (coins >= c) { coins -= c; ownedMaps.push(b.dataset.id); selectedMap = b.dataset.id; localStorage.setItem('ap_coins', coins); localStorage.setItem('ap_owned_maps', JSON.stringify(ownedMaps)); localStorage.setItem('ap_map', selectedMap); loadLevel(currentLevel); updateHUD(); renderShop(); } else alert('Play levels to earn more coins!'); });
   }
-  const btnShop = document.getElementById('btnShop');
-  if (btnShop) btnShop.onclick = () => { renderShop(); shopModal.classList.remove('hidden'); };
-  const closeShop = document.getElementById('closeShop');
-  if (closeShop) closeShop.onclick = () => shopModal.classList.add('hidden');
+  const openShop = () => { renderShop(); shopModal.classList.remove('hidden'); };
+  document.getElementById('btnShopHome').onclick = openShop;
+  document.getElementById('openShopOpt').onclick = openShop;
+  document.getElementById('closeShop').onclick = () => shopModal.classList.add('hidden');
+
+
+  const optModal = document.getElementById('optionsModal'), infoModal = document.getElementById('infoModal');
+  document.getElementById('btnOptions').onclick = () => optModal.classList.remove('hidden');
+  document.getElementById('closeOptions').onclick = () => optModal.classList.add('hidden');
+  document.getElementById('optSound').checked = soundOn; document.getElementById('optSound').onchange = (e) => { soundOn = e.target.checked; localStorage.setItem('ap_sound', soundOn ? '1' : '0'); };
+  document.getElementById('optVib').checked = vibOn; document.getElementById('optVib').onchange = (e) => { vibOn = e.target.checked; localStorage.setItem('ap_vib', vibOn ? '1' : '0'); };
+  document.getElementById('restartFromMenu').onclick = () => { optModal.classList.add('hidden'); loadLevel(currentLevel); };
+  document.getElementById('backInfo').onclick = () => infoModal.classList.add('hidden');
+  document.getElementById('openHelp').onclick = () => { document.getElementById('infoTitle').textContent = 'Help'; document.getElementById('infoBody').innerHTML = '<div class="group" style="padding:16px;line-height:1.6;font-size:14px;"><b>Classic Mode:</b> Tap arrows with a clear path forward.<br><br><b>Moving Arrows Mode:</b> Arrows slither continuously around loops—time your tap when the outward path is clear!<br><br><b>Coins:</b> Unlock Themes, Skins &amp; Special Board Maps.</div>'; infoModal.classList.remove('hidden'); };
+  document.getElementById('openAbout').onclick = () => { document.getElementById('infoTitle').textContent = 'About'; document.getElementById('infoBody').innerHTML = '<div class="group" style="padding:20px;text-align:center;"><img src="icon.png" style="width:72px;height:72px;border-radius:16px;margin-bottom:10px;"/><h3>Arrow Puzzle: Tap Escape</h3><p style="color:#6b7280;font-size:13px;">v1.0.0 &bull; THE LAST SOVEREIGN STUDIO</p></div>'; infoModal.classList.remove('hidden'); };
 
   document.addEventListener('backbutton', () => {
-    for (const id of ['infoModal', 'shopModal', 'levelsModal', 'optionsModal']) {
-      const el = document.getElementById(id);
-      if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
-    }
+    for (const id of ['infoModal', 'shopModal', 'optionsModal']) { const el = document.getElementById(id); if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; } }
+    if (homeModal.classList.contains('hidden')) openHome();
   });
 
-  loadLevel(currentLevel); requestAnimationFrame(render);
+  loadLevel(currentLevel); openHome(); requestAnimationFrame(render);
 })();

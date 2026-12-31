@@ -10,51 +10,53 @@
     html, body { width:100%; height:100%; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
     #app { display:flex; flex-direction:column; width:100%; height:100%; padding-bottom:58px; }
     .top-bar { display:flex; align-items:center; justify-content:space-between; padding:12px 16px 6px; }
-    .icon-btn { background:none; border:none; color:var(--blue); font-size:24px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:50%; }
-    .icon-btn:active { background:var(--surface); }
-    .level-title { font-size:20px; font-weight:700; }
+    .icon-btn { background:var(--surface); border:none; color:var(--blue); font-size:20px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:50%; }
+    .icon-btn:active { transform:scale(0.92); }
+    .level-title { font-size:19px; font-weight:800; cursor:pointer; }
     .sub-bar { display:flex; align-items:center; justify-content:space-between; padding:4px 16px 10px; }
-    .pill { background:var(--surface); padding:6px 14px; border-radius:14px; font-size:14px; font-weight:600; color:#374151; display:flex; align-items:center; gap:6px; min-width:78px; justify-content:center; }
-    .hearts { display:flex; align-items:center; gap:6px; font-size:22px; }
-    .heart { color:var(--red); transition:transform .25s, opacity .25s; }
+    .pill { background:var(--surface); padding:6px 12px; border-radius:14px; font-size:13px; font-weight:700; color:#374151; display:flex; align-items:center; gap:5px; justify-content:center; }
+    .hearts { display:flex; align-items:center; gap:5px; font-size:21px; }
+    .heart { color:var(--red); transition:transform .25s; }
     .heart.lost { color:#d1d5db; transform:scale(0.85); }
     .board-wrap { flex:1; position:relative; width:100%; overflow:hidden; touch-action:none; display:flex; align-items:center; justify-content:center; }
     canvas { display:block; width:100%; height:100%; }
     .mode-banner { position:absolute; top:8px; left:50%; transform:translateX(-50%); background:var(--navy); color:#fff; padding:6px 16px; border-radius:20px; font-size:13px; font-weight:600; z-index:10; display:flex; align-items:center; gap:8px; }
     .mode-banner button { background:rgba(255,255,255,0.2); border:none; color:#fff; border-radius:10px; padding:2px 8px; font-size:12px; }
-    .bottom-dock { display:flex; align-items:center; justify-content:center; gap:28px; padding:10px 16px 16px; }
+    .bottom-dock { display:flex; align-items:center; justify-content:center; gap:26px; padding:10px 16px 16px; }
     .booster-btn { position:relative; width:64px; height:64px; border-radius:50%; background:#fff; border:1.5px solid #e5e7eb; box-shadow:0 6px 16px rgba(0,0,0,0.08); display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; }
     .booster-btn:active { transform:scale(0.92); }
     .booster-btn.active { border-color:var(--blue); background:#eff6ff; box-shadow:0 0 0 3px rgba(0,122,255,0.2); }
-    .booster-icon { font-size:26px; line-height:1; }
-    .booster-label { font-size:10px; font-weight:600; color:var(--muted); margin-top:3px; }
-    .badge { position:absolute; top:-4px; right:-4px; background:var(--blue); color:#fff; font-size:11px; font-weight:700; min-width:24px; height:24px; padding:0 6px; border-radius:12px; display:flex; align-items:center; justify-content:center; border:2px solid #fff; }
-    .badge.ad { background:#2563eb; font-size:10px; }
-    .modal { position:fixed; inset:0; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px; }
-    .modal.full { background:var(--surface); padding:0; align-items:stretch; }
+    .booster-icon { font-size:25px; line-height:1; }
+    .booster-label { font-size:10px; font-weight:700; color:var(--muted); margin-top:3px; }
+    .badge { position:absolute; top:-5px; right:-6px; background:var(--blue); color:#fff; font-size:10px; font-weight:800; min-width:24px; height:22px; padding:0 6px; border-radius:11px; display:flex; align-items:center; justify-content:center; border:2px solid #fff; }
+    .modal { position:fixed; inset:0; background:rgba(0,0,0,0.48); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px; }
+    .modal.full { background:var(--surface); padding:0 0 58px 0; align-items:stretch; }
     .hidden { display:none !important; }
-    .card { background:#fff; border-radius:24px; padding:24px; width:100%; max-width:340px; text-align:center; box-shadow:0 20px 40px rgba(0,0,0,0.18); }
+    .card { background:#fff; border-radius:24px; padding:24px; width:100%; max-width:340px; text-align:center; box-shadow:0 20px 40px rgba(0,0,0,0.2); }
     .card h2 { font-size:22px; font-weight:800; color:var(--navy); margin-bottom:8px; }
-    .card p { font-size:14px; color:var(--muted); margin-bottom:20px; line-height:1.5; }
+    .card p { font-size:14px; color:var(--muted); margin-bottom:18px; line-height:1.5; }
     .btn { width:100%; padding:14px; border-radius:14px; border:none; font-size:16px; font-weight:700; cursor:pointer; margin-bottom:10px; }
     .btn-primary { background:var(--blue); color:#fff; }
     .btn-secondary { background:var(--surface); color:var(--text); }
     .sheet { width:100%; height:100%; display:flex; flex-direction:column; background:var(--surface); }
-    .sheet-header { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #e5e7eb; }
-    .sheet-title { font-size:18px; font-weight:700; }
-    .sheet-done { color:var(--blue); font-size:16px; font-weight:600; background:none; border:none; cursor:pointer; }
+    .sheet-header { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #e5e7eb; background:#fff; }
+    .sheet-title { font-size:18px; font-weight:800; }
+    .sheet-done { color:var(--blue); font-size:16px; font-weight:700; background:none; border:none; cursor:pointer; }
     .sheet-body { flex:1; overflow-y:auto; padding:16px; }
-    .group { background:#fff; border-radius:14px; overflow:hidden; margin-bottom:18px; }
+    .group { background:#fff; border-radius:14px; overflow:hidden; margin-bottom:16px; }
     .row { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #f3f4f6; cursor:pointer; }
     .row:last-child { border-bottom:none; }
-    .row-left { display:flex; align-items:center; gap:12px; font-size:16px; font-weight:500; }
-    .row-ico { width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:16px; }
+    .row-left { display:flex; align-items:center; gap:12px; font-size:15px; font-weight:600; }
+    .row-ico { width:32px; height:32px; border-radius:8px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:16px; }
     .switch { position:relative; width:48px; height:28px; }
     .switch input { opacity:0; width:0; height:0; }
     .slider { position:absolute; inset:0; background:#e5e7eb; border-radius:28px; transition:.2s; }
     .slider:before { content:""; position:absolute; height:22px; width:22px; left:3px; bottom:3px; background:#fff; border-radius:50%; transition:.2s; }
     input:checked + .slider { background:var(--green); }
     input:checked + .slider:before { transform:translateX(20px); }
+    .mode-tabs { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0; }
+    .mode-card { padding:12px 8px; border-radius:16px; border:2px solid #e5e7eb; background:#f9fafb; cursor:pointer; text-align:center; }
+    .mode-card.active { border-color:var(--blue); background:#eff6ff; color:var(--navy); }
     .lvl-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; }
     .lvl-cell { aspect-ratio:1; border-radius:12px; background:#fff; border:1px solid #e5e7eb; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; cursor:pointer; }
     .lvl-cell.done { background:#eff6ff; color:var(--blue); border-color:#bfdbfe; }
@@ -65,14 +67,15 @@
 <body>
   <div id="app">
     <div class="top-bar">
-      <button class="icon-btn" id="btnLevels">&#8249;</button>
+      <button class="icon-btn" id="btnHome" aria-label="Home">&#127968;</button>
       <div class="level-title" id="levelTitle">Level 1</div>
-      <button class="icon-btn" id="btnOptions">&#9881;</button>
+      <button class="icon-btn" id="btnOptions" aria-label="Options">&#9881;</button>
     </div>
     <div class="sub-bar">
       <div class="pill">&#10148; <span id="arrowCount">0</span></div>
       <div class="hearts" id="heartsBox"><span class="heart">&#10084;</span><span class="heart">&#10084;</span><span class="heart">&#10084;</span></div>
-      <div class="pill">&#129689; <span id="coinCount">0</span></div><div class="pill" id="diffBadge">Normal</div>
+      <div class="pill">&#129689; <span id="coinCount">0</span></div>
+      <div class="pill" id="diffBadge">Hard</div>
     </div>
     <div class="board-wrap" id="boardWrap">
       <div class="mode-banner hidden" id="eraserBanner">Tap any arrow to erase <button id="cancelEraser">Cancel</button></div>
@@ -84,19 +87,54 @@
       <button class="booster-btn" id="btnScale"><span class="booster-icon">&#128207;</span><span class="booster-label">Scale</span><span class="badge" id="badgeScale">1</span></button>
     </div>
   </div>
+  <div class="modal full" id="homeModal">
+    <div class="sheet" style="background:#fff;">
+      <div class="sheet-header">
+        <div class="pill">&#129689; <span id="homeCoins">0</span></div>
+        <div class="sheet-title" style="color:var(--navy);">Arrow Puzzle</div>
+        <button class="pill" id="btnShopHome" style="border:none;background:#eff6ff;color:var(--blue);cursor:pointer;">&#127912; Skins &amp; Maps</button>
+      </div>
+      <div class="sheet-body" style="text-align:center;">
+        <img src="icon.png" style="width:68px;height:68px;border-radius:16px;border:1px solid #e5e7eb;margin:2px auto 8px;display:block;" />
+        <h2 style="font-size:20px;font-weight:800;color:var(--navy);">Arrow Puzzle: Tap Escape</h2>
+        <div class="mode-tabs">
+          <div class="mode-card active" id="tabClassic">
+            <div style="font-size:22px;">&#129513;</div>
+            <div style="font-weight:800;font-size:14px;">Classic Puzzle</div>
+            <div style="font-size:11px;color:#6b7280;">2000 Brain Levels</div>
+          </div>
+          <div class="mode-card" id="tabMoving">
+            <div style="font-size:22px;">&#128013;</div>
+            <div style="font-weight:800;font-size:14px;">Moving Arrows</div>
+            <div style="font-size:11px;color:#6b7280;">Tap Moving Snakes!</div>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="btnMainPlay" style="font-size:17px;padding:15px;">&#9654; PLAY LEVEL 1</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 8px;">
+          <button class="pill" id="prevPage" style="border:none;cursor:pointer;">&#8249; Prev</button>
+          <span id="pageLabel" style="font-weight:700;font-size:13px;color:#374151;">Levels 1 - 50</span>
+          <button class="pill" id="nextPage" style="border:none;cursor:pointer;">Next &#8250;</button>
+        </div>
+        <div class="lvl-grid" id="lvlGrid"></div>
+      </div>
+    </div>
+  </div>
 
   <div class="modal hidden" id="winModal"><div class="card">
-  <div style="font-size:44px;margin-bottom:8px;">&#127881;</div>
-  <h2 id="winTitle">Level Completed!</h2>
-  <p style="font-weight:700;color:#d97706;font-size:16px;margin-bottom:14px;">+25 &#129689; Earned!</p>
-  <button class="btn" id="btnDoubleAd" style="background:#f59e0b;color:#fff;">&#9654; Claim 2x (+50 &#129689;)</button>
-  <button class="btn btn-primary" id="btnNextLevel">Next Level (+25 &#129689;)</button>
-</div></div>
-<div class="modal full hidden" id="shopModal"><div class="sheet">
-  <div class="sheet-header"><div style="width:40px;"></div><div class="sheet-title">Themes &amp; Skins</div><button class="sheet-done" id="closeShop">Done</button></div>
-  <div class="sheet-body"><div class="group" id="skinList"></div></div>
-</div></div>
-  <div class="modal hidden" id="loseModal"><div class="card"><div style="font-size:44px;margin-bottom:8px;">&#128148;</div><h2>Out of Hearts!</h2><p>Watch a short video ad to restore 3 hearts and continue.</p><button class="btn btn-primary" id="btnReviveAd">&#9654; Watch Ad &amp; Revive</button><button class="btn btn-secondary" id="btnRestartLevel">Restart Level</button></div></div>
+    <div style="font-size:42px;margin-bottom:6px;">&#127881;</div>
+    <h2 id="winTitle">Level Completed!</h2>
+    <p style="font-weight:700;color:#d97706;font-size:16px;margin-bottom:14px;">+25 &#129689; Earned!</p>
+    <button class="btn" id="btnDoubleAd" style="background:#f59e0b;color:#fff;">&#9654; Claim 2x (+50 &#129689;)</button>
+    <button class="btn btn-primary" id="btnNextLevel">Next Level (+25 &#129689;)</button>
+  </div></div>
+
+  <div class="modal hidden" id="loseModal"><div class="card">
+    <div style="font-size:42px;margin-bottom:6px;">&#128148;</div>
+    <h2>Out of Hearts!</h2>
+    <p>Watch a short ad to restore 3 hearts and continue.</p>
+    <button class="btn btn-primary" id="btnReviveAd">&#9654; Watch Ad &amp; Revive</button>
+    <button class="btn btn-secondary" id="btnRestartLevel">Restart Level</button>
+  </div></div>
 
   <div class="modal full hidden" id="optionsModal"><div class="sheet"><div class="sheet-header"><div style="width:40px;"></div><div class="sheet-title">Options</div><button class="sheet-done" id="closeOptions">Done</button></div><div class="sheet-body">
     <div class="group">
@@ -104,18 +142,15 @@
       <div class="row"><div class="row-left"><div class="row-ico" style="background:#34c759;">&#128243;</div>Vibration</div><label class="switch"><input type="checkbox" id="optVib" checked><span class="slider"></span></label></div>
     </div>
     <div class="group">
+      <div class="row" id="openShopOpt"><div class="row-left"><div class="row-ico" style="background:#f59e0b;">&#127912;</div>Skins &amp; Special Maps</div><span style="color:#9ca3af;">&#8250;</span></div>
       <div class="row" id="openHelp"><div class="row-left"><div class="row-ico" style="background:#34c759;">?</div>Help &amp; FAQ</div><span style="color:#9ca3af;">&#8250;</span></div>
       <div class="row" id="openAbout"><div class="row-left"><div class="row-ico" style="background:#007aff;">i</div>About Game</div><span style="color:#9ca3af;">&#8250;</span></div>
-      <div class="row" id="openPrivacy"><div class="row-left"><div class="row-ico" style="background:#5856d6;">&#128737;</div>Privacy &amp; Ads</div><span style="color:#9ca3af;">&#8250;</span></div>
     </div>
-    <div class="group"><div class="row" id="restartFromMenu"><div class="row-left"><div class="row-ico" style="background:#ff3b30;">&#8635;</div>Restart Current Level</div><span style="color:#9ca3af;">&#8250;</span></div></div>
-  </div></div>
+    <div class="group"><div class="row" id="restartFromMenu"><div class="row-left"><div class="row-ico" style="background:#ff3b30;">&#8635;</div>Restart Level</div><span style="color:#9ca3af;">&#8250;</span></div></div>
+  </div></div></div>
 
-
+  <div class="modal full hidden" id="shopModal"><div class="sheet"><div class="sheet-header"><div style="width:40px;"></div><div class="sheet-title">Skins &amp; Maps</div><button class="sheet-done" id="closeShop">Done</button></div><div class="sheet-body"><div id="shopContent"></div></div></div></div>
   <div class="modal full hidden" id="infoModal"><div class="sheet"><div class="sheet-header"><button class="sheet-done" id="backInfo">&#8249; Back</button><div class="sheet-title" id="infoTitle">Help</div><div style="width:40px;"></div></div><div class="sheet-body" id="infoBody"></div></div></div>
-  <div class="modal full hidden" id="levelsModal"><div class="sheet"><div class="sheet-header"><div style="width:40px;"></div><div class="sheet-title">Levels (1 - 2000)</div><button class="sheet-done" id="closeLevels">Done</button></div><div class="sheet-body"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;"><button class="btn btn-secondary" style="width:auto;padding:8px 14px;margin:0;" id="prevPage">&#8249; Prev 50</button><strong id="pageLabel">Levels 1 - 50</strong><button class="btn btn-secondary" style="width:auto;padding:8px 14px;margin:0;" id="nextPage">Next 50 &#8250;</button></div><div class="lvl-grid" id="lvlGrid"></div></div></div></div>
-  <div class="modal hidden" id="adSimModal"><div class="card"><div style="font-size:40px;margin-bottom:8px;">&#127916;</div><h2>Rewarded Video Ad</h2><p>Unlocking your booster in <strong id="adSimTimer">3</strong>s...</p></div></div>
-  <script src="admob.js"></script>
-  <script src="js/game.js"></script>
-</body>
-</html>
+  <div class="modal hidden" id="adSimModal"><div class="card"><h2>Rewarded Video Ad</h2><p>Unlocking reward in <strong id="adSimTimer">3</strong>s...</p></div></div>
+  <script src="admob.js"></script><script src="js/game.js"></script>
+</body></html>
