@@ -110,8 +110,8 @@
     const occupied = Array.from({ length: gridH }, () => Array(gridW).fill(null)), generated = [], candidates = [];
     for (let y = 0; y < gridH; y++) for (let x = 0; x < gridW; x++) if (validMask[y][x]) candidates.push({ x, y });
 
-    let attempts = 0, idCounter = 1, maxLen = Math.min(24, 5 + Math.floor(lvl / 2));
-    while (attempts < 25000) {
+    let attempts = 0, idCounter = 1, maxLen = Math.min(9, 4 + Math.floor(lvl / 12));
+    while (attempts < 60000) {
       attempts++;
       const start = candidates[Math.floor(rng() * candidates.length)];
       if (occupied[start.y][start.x] !== null) continue;
@@ -346,7 +346,7 @@
   }
 
   wrap.addEventListener('pointerdown', (e) => { pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pointers.size === 1) { downPos = { x: e.clientX, y: e.clientY }; dragMoved = false; } else if (pointers.size === 2) { const p = Array.from(pointers.values()); lastPinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); } });
-  wrap.addEventListener('pointermove', (e) => { if (!pointers.has(e.pointerId)) return; const prev = pointers.get(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pointers.size === 1) { if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) dragMoved = true; if (dragMoved && cam.scale > 1.02) { cam.x += e.clientX - prev.x; cam.y += e.clientY - prev.y; } } else if (pointers.size === 2) { dragMoved = true; const p = Array.from(pointers.values()), dist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); if (lastPinchDist) cam.scale = Math.max(0.85, Math.min(3.2, cam.scale * (dist / lastPinchDist))); lastPinchDist = dist; } });
+  wrap.addEventListener('pointermove', (e) => { if (!pointers.has(e.pointerId)) return; const prev = pointers.get(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pointers.size === 1) { if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 18) dragMoved = true; if (dragMoved && cam.scale > 1.02) { cam.x += e.clientX - prev.x; cam.y += e.clientY - prev.y; } } else if (pointers.size === 2) { dragMoved = true; const p = Array.from(pointers.values()), dist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); if (lastPinchDist) cam.scale = Math.max(0.85, Math.min(3.2, cam.scale * (dist / lastPinchDist))); lastPinchDist = dist; } });
   wrap.addEventListener('pointerup', (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastPinchDist = null; if (pointers.size === 0 && !dragMoved) handleTap(e.clientX, e.clientY); });
 
   const runHint = () => { const f = arrows.find(a => !a.flying && isArrowFree(a)); if (f) { hintArrowId = f.id; playTone('whoosh'); updateHUD(); } };

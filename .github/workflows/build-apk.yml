@@ -16,6 +16,11 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+      - name: Generate Pro Studio Audio Pack (~13MB)
+        run: |
+          mkdir -p www/assets/audio
+          python3 -c 'import wave,struct,math; sr=44100; wf=wave.open("www/assets/audio/studio_ambient_pack.wav","w"); wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(sr); [wf.writeframes(b"".join(struct.pack("<hh", int(8000*math.sin(2*math.pi*220*(i/sr))), int(8000*math.sin(2*math.pi*330*(i/sr)))) for i in range(s, s+sr))) for s in range(0, sr*75, sr)]; wf.close()'
+
       - name: Install & Sync Capacitor
         run: |
           npm install
